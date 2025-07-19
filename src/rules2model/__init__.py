@@ -1,5 +1,7 @@
 from .release import __version__
 
+__all__ = ['Rules2ClassificationModel']
+
 # the package is imported during installation
 # however installation happens in an isolated build environment
 # where no dependencies are installed.
@@ -11,6 +13,7 @@ from .release import __version__
 try:
     from . import core
     from .core import *
+    from .core import Rules2ClassificationModel
 except ImportError:
     import os
     import sys

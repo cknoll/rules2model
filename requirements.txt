@@ -1,3 +1,5 @@
 ipydex
 sympy
+numpy
+scipy
 pytest
