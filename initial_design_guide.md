@@ -11,7 +11,7 @@ guidelines:
 - if unsure how to implement something, use the simples approach
 - implement all functionality in `core.py`
 - do not worry about edge cases and extensibility right now. this will be handled later
-- explain your code with docstrings and comments like a diligent student would do
+- explain your code (including assumptions) with docstrings and comments like a diligent student would do
 
 
 The package should provide the following functionality (explained by an representative example):
@@ -25,7 +25,7 @@ from rules2model import Rules2ClassificationModel  # import main class
 r = Rules2ClassificationModel(num_x=10, num_c=5, sigma=25)  # model has 10 input variables (x0, ..., x9) and 5 classes (c0, ..., c4)
 # Notes:
 # - r.x0, r.C0 and similar variables are sympy symbols
-# - every input is normalized to [0, 1]
+# - every input can be assumed to be normalized to [0, 1]
 # - sigma is used to parameterize the sigmoid function (see below)
 
 p = r.new_param  # shortcut for method to create a new (trainable) parameter; requires initial guess
@@ -79,8 +79,8 @@ test_data = np.loadtxt("test_data.csv")
 
 
 # the following step should adapt the parameters of the rules such that training_data is classified as good as possible
-# this probably involves building the jacobian of the model (w.r.t. `r.all_params`; note: a sympy Matrix-instance which can be used to model a symbolic column-vector and thus a vector-valued function, has a .jacobian-method), specifying a loss function (suitable for classification problems like Cross-entropy loss)
-# and iteratively adapting the parameter vector (use suitable optimizer from scipy.optimize, note that you have the jacobian available). use complete training data, no mini-batching.
+# this probably involves building the jacobian of the model (w.r.t. `r.all_params`; note: a sympy Matrix-instance which can be used to model a symbolic column-vector and thus a vector-valued function, has a .jacobian-method), specifying a loss function (suitable for classification problems like categorical Cross-entropy loss)
+# and iteratively adapting the parameter vector (use suitable optimizer from scipy.optimize, note that you have the jacobian available, probably: BFGS is a good choice). Use complete training data, no mini-batching.
 # after optimization the value of the loss function and the accuracy (i.e. percentage of correctly classified rows) should be printed
 r.fit_to_data(training_data, max_steps=10, print_info=True)
 
@@ -90,7 +90,7 @@ res_num = r.model_softmax(test_data[0, :])
 
 # res_num should be an numpy 1d-array of length 5
 
-# apply r.model_softmax(), then return the class number (index + 1) of the
+# apply r.model_softmax(), then return the class number (i.e. index)
 res_class = r.predict(test_data[0, :])
 
 
