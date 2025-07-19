@@ -1,4 +1,403 @@
+import numpy as np
+import sympy as sp
+from scipy.optimize import minimize
+from scipy.special import softmax
 from .release import __version__
-def main():
 
-    print(f"main function from .core successfully executed (version {__version__})")
+
+class Rules2ClassificationModel:
+    """
+    A classification model that uses interpretable rules to guide machine learning.
+
+    The model converts logical rules into differentiable expressions using sigmoid
+functions,
+    allowing for gradient-based optimization while maintaining interpretability.
+    """
+
+    def __init__(self, num_x, num_c, sigma=25):
+        """
+        Initialize the Rules2ClassificationModel.
+
+        Args:
+            num_x (int): Number of input variables (x0, x1, ..., x_{num_x-1})
+            num_c (int): Number of classes (c0, c1, ..., c_{num_c-1})
+            sigma (float): Parameter for sigmoid function steepness
+        """
+        self.num_x = num_x
+        self.num_c = num_c
+        self.sigma = sigma
+
+        # Create sympy symbols for input variables (x0, x1, ..., x_{num_x-1})
+        self.xx = [sp.Symbol(f'x{i}', real=True) for i in range(num_x)]
+
+        # Create sympy symbols for classes (c0, c1, ..., c_{num_c-1})
+        self.cc = [sp.Symbol(f'c{i}', real=True) for i in range(num_c)]
+
+        # Create convenient attributes for accessing variables
+        for i, x in enumerate(self.xx):
+            setattr(self, f'x{i}', x)
+        for i, c in enumerate(self.cc):
+            setattr(self, f'c{i}', c)
+
+        # Storage for rules and parameters
+        self.rules = []  # List of (condition_expr, affected_classes, description)
+        self.pp = []  # List of parameter symbols (p0, p1, ...)
+        self.P_original = []  # Original parameter values
+        self.P = []  # Current parameter values (modified during training)
+
+        # Weight matrix will be initialized when rules are added
+        self.ww = None  # Symbolic weight matrix
+        self.W_original = None  # Original numerical weight matrix
+        self.W = None  # Current numerical weight matrix
+
+        # All trainable parameters (will include both pp and flattened ww)
+        self.all_params = []
+
+        # Compiled model function (will be created when needed)
+        self._model_func = None
+        self._jacobian_func = None
+
+    def new_param(self, initial_value):
+        """
+        Create a new trainable parameter with an initial guess.
+
+        Args:
+            initial_value (float): Initial value for the parameter
+
+        Returns:
+            sympy.Symbol: The parameter symbol that can be used in expressions
+        """
+        param_symbol = sp.Symbol(f'p{len(self.pp)}', real=True)
+        self.pp.append(param_symbol)
+        self.P_original.append(initial_value)
+        self.P.append(initial_value)
+        return param_symbol
+
+    # Shortcut property for new_param method
+    @property
+    def p(self):
+        """Shortcut for creating new parameters: r.p(0.5) instead of
+r.new_param(0.5)"""
+        return self.new_param
+
+    def add_rule(self, condition, affected_classes, description=""):
+        """
+        Add a rule to the model.
+
+        Args:
+            condition (sympy expression): Boolean condition (e.g., x1 > p0)
+            affected_classes (tuple): Classes affected by this rule (e.g., (c0, c1))
+            description (str): Human-readable description of the rule
+        """
+        # Convert condition to sigmoid expression
+        # For expressions like x > z, we create sigmoid(sigma * (x - z))
+        # This makes the model differentiable
+        sigmoid_expr = 1 / (1 + sp.exp(-self.sigma * condition))
+
+        self.rules.append((sigmoid_expr, affected_classes, description))
+
+        # Reinitialize weight matrix when rules change
+        self._initialize_weight_matrix()
+
+    def _initialize_weight_matrix(self):
+        """
+        Initialize the symbolic and numerical weight matrices.
+
+        The weight matrix W has shape (num_classes, num_rules).
+        - If a rule affects a class: weight = 1 (trainable parameter)
+        - If a rule doesn't affect a class: weight = 0 (fixed)
+        """
+        num_rules = len(self.rules)
+        if num_rules == 0:
+            return
+
+        # Create symbolic weight matrix
+        ww_elements = []
+        W_original_elements = []
+        W_elements = []
+
+        for i in range(self.num_c):  # For each class
+            row_ww = []
+            row_W_orig = []
+            row_W = []
+
+            for j in range(num_rules):  # For each rule
+                _, affected_classes, _ = self.rules[j]
+
+                if self.cc[i] in affected_classes:
+                    # This rule affects this class - create trainable parameter
+                    w_symbol = sp.Symbol(f'w_{i}_{j}', real=True)
+                    row_ww.append(w_symbol)
+                    row_W_orig.append(1.0)  # Initialize with 1
+                    row_W.append(1.0)
+                else:
+                    # This rule doesn't affect this class - fixed at 0
+                    row_ww.append(0)
+                    row_W_orig.append(0.0)
+                    row_W.append(0.0)
+
+            ww_elements.append(row_ww)
+            W_original_elements.append(row_W_orig)
+            W_elements.append(row_W)
+
+        self.ww = sp.Matrix(ww_elements)
+        self.W_original = np.array(W_original_elements)
+        self.W = np.array(W_elements)
+
+        # Update all_params to include both pp and non-zero elements of ww
+        self.all_params = list(self.pp)  # Parameter symbols
+
+        # Add weight symbols that are not zero
+        for i in range(self.num_c):
+            for j in range(num_rules):
+                if self.ww[i, j] != 0:  # If it's a symbol (not zero)
+                    self.all_params.append(self.ww[i, j])
+
+    def model(self, X, P=None):
+        """
+        Evaluate the model for given inputs and parameters.
+
+        Args:
+            X (array-like): Input values for x0, x1, ..., x_{num_x-1}
+            P (array-like, optional): Parameter values. If None, uses current self.P
+and self.W
+
+        Returns:
+            numpy.ndarray: Classification scores for each class
+        """
+        if len(self.rules) == 0:
+            raise ValueError("No rules have been added to the model")
+
+        X = np.array(X)
+        if len(X) != self.num_x:
+            raise ValueError(f"Expected {self.num_x} input values, got {len(X)}")
+
+        if P is not None:
+            # Use provided parameters
+            param_values = P[:len(self.pp)]  # Parameter values
+            weight_values = P[len(self.pp):]  # Weight values
+
+            # Reconstruct weight matrix from provided values
+            W_current = np.zeros((self.num_c, len(self.rules)))
+            weight_idx = 0
+            for i in range(self.num_c):
+                for j in range(len(self.rules)):
+                    if self.ww[i, j] != 0:  # If it's a trainable parameter
+                        W_current[i, j] = weight_values[weight_idx]
+                        weight_idx += 1
+        else:
+            # Use current model parameters
+            param_values = self.P
+            W_current = self.W
+
+        # Evaluate each rule expression
+        rv_vector = np.zeros(len(self.rules))
+
+        for j, (rule_expr, _, _) in enumerate(self.rules):
+            # Create substitution dictionary
+            subs_dict = {}
+
+            # Substitute input variables
+            for i, x_val in enumerate(X):
+                subs_dict[self.xx[i]] = x_val
+
+            # Substitute parameters
+            for i, p_val in enumerate(param_values):
+                subs_dict[self.pp[i]] = p_val
+
+            # Evaluate the rule expression
+            rv_vector[j] = float(rule_expr.subs(subs_dict))
+
+        # Calculate regression result: W @ rv_vector
+        regression_result = W_current @ rv_vector
+
+        return regression_result
+
+    def model_softmax(self, X, P=None):
+        """
+        Apply the model and return softmax-normalized probabilities.
+
+        Args:
+            X (array-like): Input values
+            P (array-like, optional): Parameter values
+
+        Returns:
+            numpy.ndarray: Probability distribution over classes
+        """
+        regression_result = self.model(X, P)
+        return softmax(regression_result)
+
+    def predict(self, X, P=None):
+        """
+        Predict the class for given input.
+
+        Args:
+            X (array-like): Input values
+            P (array-like, optional): Parameter values
+
+        Returns:
+            int: Predicted class index
+        """
+        probabilities = self.model_softmax(X, P)
+        return int(np.argmax(probabilities))
+
+    def _create_model_functions(self):
+        """
+        Create compiled functions for the model and its Jacobian.
+        This is done for efficiency during optimization.
+        """
+        if len(self.rules) == 0:
+            raise ValueError("No rules have been added to the model")
+
+        # Create symbolic expressions for all rule evaluations
+        rule_expressions = [rule_expr for rule_expr, _, _ in self.rules]
+
+        # Create symbolic weight matrix multiplication
+        rv_vector = sp.Matrix(rule_expressions)
+        model_output = self.ww * rv_vector
+
+        # Create lambdified functions
+        all_vars = self.xx + self.all_params
+
+        self._model_func = sp.lambdify(all_vars, model_output, 'numpy')
+
+        # Create Jacobian function
+        jacobian_matrix = model_output.jacobian(self.all_params)
+        self._jacobian_func = sp.lambdify(all_vars, jacobian_matrix, 'numpy')
+
+    def _loss_function(self, params, X_data, y_data):
+        """
+        Categorical cross-entropy loss function.
+
+        Args:
+            params (array): Current parameter values
+            X_data (array): Input data (N x num_x)
+            y_data (array): True class labels (N,)
+
+        Returns:
+            float: Loss value
+        """
+        total_loss = 0.0
+        N = len(y_data)
+
+        for i in range(N):
+            probabilities = self.model_softmax(X_data[i], params)
+            # Avoid log(0) by adding small epsilon
+            epsilon = 1e-15
+            probabilities = np.clip(probabilities, epsilon, 1 - epsilon)
+            total_loss -= np.log(probabilities[int(y_data[i])])
+
+        return total_loss / N
+
+    def _loss_gradient(self, params, X_data, y_data):
+        """
+        Gradient of the categorical cross-entropy loss.
+
+        Args:
+            params (array): Current parameter values
+            X_data (array): Input data (N x num_x)
+            y_data (array): True class labels (N,)
+
+        Returns:
+            array: Gradient vector
+        """
+        if self._jacobian_func is None:
+            self._create_model_functions()
+
+        total_grad = np.zeros(len(params))
+        N = len(y_data)
+
+        for i in range(N):
+            # Get model output and probabilities
+            model_out = self.model(X_data[i], params)
+            probabilities = softmax(model_out)
+
+            # Get Jacobian of model output w.r.t. parameters
+            all_inputs = list(X_data[i]) + list(params)
+            jacobian = np.array(self._jacobian_func(*all_inputs), dtype=float)
+
+            # Gradient of cross-entropy loss
+            y_true = int(y_data[i])
+
+            # Gradient of softmax cross-entropy
+            grad_softmax = probabilities.copy()
+            grad_softmax[y_true] -= 1
+
+            # Chain rule: grad_loss = grad_softmax @ jacobian
+            total_grad += grad_softmax @ jacobian
+
+        return total_grad / N
+
+    def fit_to_data(self, training_data, max_steps=10, print_info=True):
+        """
+        Fit the model parameters to training data using gradient-based optimization.
+
+        Args:
+            training_data (array): Training data with shape (N, num_x + 1)
+                                 Last column contains class labels
+            max_steps (int): Maximum number of optimization steps
+            print_info (bool): Whether to print optimization progress
+        """
+        if len(self.rules) == 0:
+            raise ValueError("No rules have been added to the model")
+
+        # Prepare data
+        X_data = training_data[:, :-1]  # Input features
+        y_data = training_data[:, -1]   # Class labels
+
+        # Create model functions if not already done
+        if self._model_func is None:
+            self._create_model_functions()
+
+        # Initial parameter vector: [p0, p1, ..., w_0_0, w_0_1, ...]
+        initial_params = list(self.P)  # Parameter values
+
+        # Add weight values (only for non-zero weights)
+        for i in range(self.num_c):
+            for j in range(len(self.rules)):
+                if self.ww[i, j] != 0:  # If it's a trainable parameter
+                    initial_params.append(self.W[i, j])
+
+        initial_params = np.array(initial_params)
+
+        if print_info:
+            initial_loss = self._loss_function(initial_params, X_data, y_data)
+            print(f"Initial loss: {initial_loss:.6f}")
+
+        # Optimize using BFGS
+        result = minimize(
+            fun=self._loss_function,
+            x0=initial_params,
+            args=(X_data, y_data),
+            method='BFGS',
+            jac=self._loss_gradient,
+            options={'maxiter': max_steps}
+        )
+
+        # Update model parameters with optimized values
+        optimized_params = result.x
+
+        # Update parameter values
+        self.P = list(optimized_params[:len(self.pp)])
+
+        # Update weight matrix
+        weight_idx = len(self.pp)
+        for i in range(self.num_c):
+            for j in range(len(self.rules)):
+                if self.ww[i, j] != 0:  # If it's a trainable parameter
+                    self.W[i, j] = optimized_params[weight_idx]
+                    weight_idx += 1
+
+        if print_info:
+            final_loss = self._loss_function(optimized_params, X_data, y_data)
+            print(f"Final loss: {final_loss:.6f}")
+
+            # Calculate accuracy
+            correct_predictions = 0
+            for i in range(len(y_data)):
+                predicted_class = self.predict(X_data[i])
+                if predicted_class == int(y_data[i]):
+                    correct_predictions += 1
+
+            accuracy = correct_predictions / len(y_data) * 100
+            print(f"Training accuracy: {accuracy:.2f}%")
