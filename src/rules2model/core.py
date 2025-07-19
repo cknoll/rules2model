@@ -1,8 +1,14 @@
 import numpy as np
 import sympy as sp
+from sympy.core.relational import _Inequality, _Greater, _Less
 from scipy.optimize import minimize
 from scipy.special import softmax
 from .release import __version__
+
+# for debugging
+from ipydex import IPS
+
+
 
 
 class Rules2ClassificationModel:
@@ -57,6 +63,11 @@ functions,
         self._model_func = None
         self._jacobian_func = None
 
+        self._symbolic_model_output = None
+        self._rule_expressions = None
+        self._jacobian_matrix = None
+        self._all_vars = None
+
     def new_param(self, initial_value):
         """
         Create a new trainable parameter with an initial guess.
@@ -80,6 +91,25 @@ functions,
 r.new_param(0.5)"""
         return self.new_param
 
+    def conv_condition2sigmoid_expr(self, condition):
+        """
+        Convert condition to sigmoid expression
+        For expressions like x > z, we create sigmoid(sigma * (x - z))
+        This makes the model differentiable
+        """
+
+        assert isinstance(condition, _Inequality)
+        if isinstance(condition, _Greater):
+            expr = condition.lhs - condition.rhs
+        elif isinstance(condition, _Less):
+            expr = condition.rhs - condition.lhs
+        else:
+            msg = f"Unexpected type of condition: {type(condition)}"
+            raise TypeError(msg)
+
+        sigmoid_expr = 1 / (1 + sp.exp(-self.sigma * expr))
+        return sigmoid_expr
+
     def add_rule(self, condition, affected_classes, description=""):
         """
         Add a rule to the model.
@@ -89,15 +119,27 @@ r.new_param(0.5)"""
             affected_classes (tuple): Classes affected by this rule (e.g., (c0, c1))
             description (str): Human-readable description of the rule
         """
-        # Convert condition to sigmoid expression
-        # For expressions like x > z, we create sigmoid(sigma * (x - z))
-        # This makes the model differentiable
-        sigmoid_expr = 1 / (1 + sp.exp(-self.sigma * condition))
 
-        self.rules.append((sigmoid_expr, affected_classes, description))
+        self.rules.append((self.conv_condition2sigmoid_expr(condition), affected_classes, description))
 
+    def create_symbolic_model(self) -> None:
+        if len(self.rules) == 0:
+            raise ValueError("No rules have been added to the model")
         # Reinitialize weight matrix when rules change
         self._initialize_weight_matrix()
+
+        # Create symbolic expressions for all rule evaluations
+        self._rule_expressions = [rule_expr for rule_expr, _, _ in self.rules]
+
+        # Create symbolic weight matrix multiplication
+        rv_vector = sp.Matrix(self._rule_expressions)
+        self._symbolic_model_output = self.ww * rv_vector
+
+        # Create lambdified functions
+        self._all_vars = self.xx + self.all_params
+
+        self._create_model_functions()
+
 
     def _initialize_weight_matrix(self):
         """
@@ -246,24 +288,13 @@ and self.W
         Create compiled functions for the model and its Jacobian.
         This is done for efficiency during optimization.
         """
-        if len(self.rules) == 0:
-            raise ValueError("No rules have been added to the model")
+        assert self._symbolic_model_output is not None
 
-        # Create symbolic expressions for all rule evaluations
-        rule_expressions = [rule_expr for rule_expr, _, _ in self.rules]
-
-        # Create symbolic weight matrix multiplication
-        rv_vector = sp.Matrix(rule_expressions)
-        model_output = self.ww * rv_vector
-
-        # Create lambdified functions
-        all_vars = self.xx + self.all_params
-
-        self._model_func = sp.lambdify(all_vars, model_output, 'numpy')
+        self._model_func = sp.lambdify(self._all_vars, self._symbolic_model_output, 'numpy')
 
         # Create Jacobian function
-        jacobian_matrix = model_output.jacobian(self.all_params)
-        self._jacobian_func = sp.lambdify(all_vars, jacobian_matrix, 'numpy')
+        self._jacobian_matrix = self._symbolic_model_output.jacobian(self.all_params)
+        self._jacobian_func = sp.lambdify(self._all_vars, self._jacobian_matrix, 'numpy')
 
     def _loss_function(self, params, X_data, y_data):
         """
@@ -301,8 +332,7 @@ and self.W
         Returns:
             array: Gradient vector
         """
-        if self._jacobian_func is None:
-            self._create_model_functions()
+        assert self._jacobian_func is not None
 
         total_grad = np.zeros(len(params))
         N = len(y_data)
@@ -345,9 +375,7 @@ and self.W
         X_data = training_data[:, :-1]  # Input features
         y_data = training_data[:, -1]   # Class labels
 
-        # Create model functions if not already done
-        if self._model_func is None:
-            self._create_model_functions()
+        assert self._model_func is not None
 
         # Initial parameter vector: [p0, p1, ..., w_0_0, w_0_1, ...]
         initial_params = list(self.P)  # Parameter values
