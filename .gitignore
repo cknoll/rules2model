@@ -2,5 +2,6 @@
 */__pycache__/*
 */.directory
 .directory
+.vscode/
 */.ipynb_checkpoints/*
 src/*.egg-info/*
