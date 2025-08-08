@@ -47,6 +47,7 @@ functions,
 
         # Storage for rules and parameters
         self.rules = []  # List of (condition_expr, affected_classes, description)
+        self.pending_rules = []  # List of rules created with new_rule but not yet added
         self.pp = []  # List of parameter symbols (p0, p1, ...)
         self.P_original = []  # Original parameter values
         self.P = []  # Current parameter values (modified during training)
@@ -121,6 +122,65 @@ r.new_param(0.5)"""
         """
 
         self.rules.append((self.conv_condition2sigmoid_expr(condition), affected_classes, description))
+
+    def new_rule(self, condition, affected_classes, description=""):
+        """
+        Create a new rule but don't add it to the model yet.
+        This allows for combining rules before adding them.
+
+        Args:
+            condition (sympy expression): Boolean condition (e.g., x1 > p0)
+            affected_classes (tuple): Classes affected by this rule (e.g., (c0, c1))
+            description (str): Human-readable description of the rule
+
+        Returns:
+            dict: Rule object that can be used with or_combine_rules
+        """
+        rule = {
+            'condition_expr': self.conv_condition2sigmoid_expr(condition),
+            'affected_classes': affected_classes,
+            'description': description
+        }
+        self.pending_rules.append(rule)
+        return rule
+
+    def or_combine_rules(self, *rules):
+        """
+        Combine multiple rules with OR logic and add the combined rule to the model.
+        The individual rules are removed from pending_rules.
+
+        Args:
+            *rules: Rule objects created with new_rule()
+        """
+        if len(rules) < 2:
+            raise ValueError("At least 2 rules are required for OR combination")
+
+        # Combine affected classes (union of all affected classes)
+        all_affected_classes = set()
+        descriptions = []
+        
+        for rule in rules:
+            all_affected_classes.update(rule['affected_classes'])
+            if rule['description']:
+                descriptions.append(rule['description'])
+
+        # Create OR expression: 1 - (1-r1) * (1-r2) * ... * (1-rn)
+        # This ensures the combined rule is triggered if at least one part-rule is triggered
+        combined_expr = 1
+        for rule in rules:
+            combined_expr *= (1 - rule['condition_expr'])
+        combined_expr = 1 - combined_expr
+
+        # Create combined description
+        combined_description = f"OR({', '.join(descriptions)})" if descriptions else "OR combination"
+
+        # Add the combined rule to the model
+        self.rules.append((combined_expr, tuple(all_affected_classes), combined_description))
+
+        # Remove the individual rules from pending_rules
+        for rule in rules:
+            if rule in self.pending_rules:
+                self.pending_rules.remove(rule)
 
     def create_symbolic_model(self) -> None:
         if len(self.rules) == 0:
