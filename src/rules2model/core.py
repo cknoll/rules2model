@@ -47,7 +47,6 @@ functions,
 
         # Storage for rules and parameters
         self.rules = []  # List of (condition_expr, affected_classes, description)
-        self.pending_rules = []  # List of rules created with new_rule but not yet added
         self.pp = []  # List of parameter symbols (p0, p1, ...)
         self.P_original = []  # Original parameter values
         self.P = []  # Current parameter values (modified during training)
@@ -141,7 +140,6 @@ r.new_param(0.5)"""
             'affected_classes': affected_classes,
             'description': description
         }
-        self.pending_rules.append(rule)
         return rule
 
     def or_combine_rules(self, *rules):
@@ -158,7 +156,7 @@ r.new_param(0.5)"""
         # Combine affected classes (union of all affected classes)
         all_affected_classes = set()
         descriptions = []
-        
+
         for rule in rules:
             all_affected_classes.update(rule['affected_classes'])
             if rule['description']:
@@ -177,12 +175,18 @@ r.new_param(0.5)"""
         # Add the combined rule to the model
         self.rules.append((combined_expr, tuple(all_affected_classes), combined_description))
 
-        # Remove the individual rules from pending_rules
-        for rule in rules:
-            if rule in self.pending_rules:
-                self.pending_rules.remove(rule)
-
     def create_symbolic_model(self) -> None:
+        """
+        Create symbolic model output and model functions.
+
+        This method is called after rules are added and/or modified.
+        It creates symbolic expressions for all rule evaluations and
+        the weight matrix multiplication.
+        The result is a symbolic output that can be evaluated with
+        the current values of the model parameters.
+
+        :raises ValueError: If no rules have been added to the model.
+        """
         if len(self.rules) == 0:
             raise ValueError("No rules have been added to the model")
         # Reinitialize weight matrix when rules change
