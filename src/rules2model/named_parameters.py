@@ -16,6 +16,10 @@ class NamedParameters:
         else:
             raise AttributeError(name)
 
+    @property
+    def N(self):
+        return len(self.para_names)
+
     def extract_from_dict(self, d: dict) -> list:
         res = []
         for key in self.para_names:
