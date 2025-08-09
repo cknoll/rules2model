@@ -69,6 +69,9 @@ functions,
         self._all_vars = None
         self.c: dict[str, sp.Symbol]|None = None
 
+        self.relevant_classes: set
+        self.unmentioned_classes: set
+
         if class_labels:
             assert isinstance(class_labels, dict)
             self.class_labels: dict[int, str] = class_labels
@@ -233,10 +236,10 @@ r.new_param(0.5)"""
         """
 
         # identify unmentioned classes
-        relevant_classes = set()
+        self.relevant_classes = set()
         for _, affected_classes, _ in self.rules:
-            relevant_classes.update(affected_classes)
-        self.unmentioned_classes = set(self.cc) - relevant_classes
+            self.relevant_classes.update(affected_classes)
+        self.unmentioned_classes = set(self.cc) - self.relevant_classes
 
         self._adapt_model_for_unused_classes()
 
@@ -262,10 +265,7 @@ r.new_param(0.5)"""
         Adapt the model to ignore unused classes by setting their weights to zero
         and excluding them from optimization.
         """
-        # For now, we keep all classes in the model but mark which ones are unmentioned
-        # This allows the model structure to remain consistent while identifying
-        # which classes have no rules affecting them
-        pass
+        # TODO-AIDER: implement this function: change self.cc and self.num_c
 
     def _initialize_weight_matrix(self):
         """
