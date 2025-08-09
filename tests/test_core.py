@@ -146,6 +146,8 @@ class TestCore(unittest.TestCase):
         self.assertEqual(r.num_c, 3)
         self.assertEqual(r._symbolic_model_output.shape, (r.num_c, 1))
 
+        # TODO-AIDER: save the model and load it again (test, if model file is available, such that in a future run training is not necessary)
+
         IPS()
 
         # IPS()
