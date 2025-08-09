@@ -127,7 +127,7 @@ def __init__(self, num_x, num_c, sigma=25, class_labels: dict|None = None,
     self._pytorch_backend_available = self._check_pytorch_availability()
 ```
 
-#### 3.2 Add PyTorch Availability Check
+#### 3.2 Add PyTorch Availability Check → this can be omitted (my users can handle an ImportError on their own)
 ```python
 def _check_pytorch_availability(self) -> bool:
     """Check if PyTorch is available"""
