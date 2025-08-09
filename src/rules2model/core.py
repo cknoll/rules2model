@@ -231,6 +231,15 @@ r.new_param(0.5)"""
 
         :raises ValueError: If no rules have been added to the model.
         """
+
+        # identify unmentioned classes
+        relevant_classes = set()
+        for _, affected_classes, _ in self.rules:
+            relevant_classes.update(affected_classes)
+        self.unmentioned_classes = set(self.cc) - relevant_classes
+
+        # TODO-AIDER: adapt model such that all unused classes are ignored. do this in a separate function.
+
         if len(self.rules) == 0:
             raise ValueError("No rules have been added to the model")
         # Reinitialize weight matrix when rules change
