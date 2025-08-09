@@ -141,9 +141,11 @@ class TestCore(unittest.TestCase):
 
         # NOTE: this is very slow
         # r.fit_to_data(data)
-        # r.fit_to()
+        r.fit_to_data_pytorch(data, epochs=100, print_info=True)
 
         self.assertEqual(r.num_c, 3)
         self.assertEqual(r._symbolic_model_output.shape, (r.num_c, 1))
+
+        IPS()
 
         # IPS()

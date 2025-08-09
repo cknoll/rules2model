@@ -299,7 +299,8 @@ r.new_param(0.5)"""
             input_symbols=self.xx,
             param_symbols=self.pp,
             initial_param_values=self.P,
-            initial_weights=self.W
+            initial_weights=self.W,
+            r2m=self,
         ).to(device)
 
         return self.pytorch_model
@@ -679,18 +680,18 @@ and self.W
         from torch.utils.data import DataLoader, TensorDataset
 
         # Prepare data (similar to existing fit_to_data)
-        X_data = training_data[:, :-1]  # Input features
-        y_data = training_data[:, -1]   # Class labels
+        self._X_data = training_data[:, :-1]  # Input features
+        self._y_data = training_data[:, -1]   # Class labels
 
         # Filter out unmentioned classes
-        X_data = X_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
-        y_data = y_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
+        self._X_data = self._X_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
+        self._y_data = self._y_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
 
         # Map class labels to new indices
-        y_mapped = np.array([self.index_map_o2n[int(y) - 1] for y in y_data])
+        y_mapped = np.array([self.index_map_o2n[int(y) - 1] for y in self._y_data])
 
         # Convert to PyTorch tensors
-        X_tensor = torch.FloatTensor(X_data).to(self.device)
+        X_tensor = torch.FloatTensor(self._X_data).to(self.device)
         y_tensor = torch.LongTensor(y_mapped).to(self.device)
 
         # Create DataLoader
@@ -713,7 +714,7 @@ and self.W
                 optimizer.step()
                 total_loss += loss.item()
 
-            if print_info and (epoch + 1) % 10 == 0:
+            if print_info and (epoch + 1) % 2 == 0:
                 avg_loss = total_loss / len(dataloader)
                 print(f"Epoch [{epoch+1}/{epochs}], Loss: {avg_loss:.6f}")
 
