@@ -262,10 +262,46 @@ r.new_param(0.5)"""
 
     def _adapt_model_for_unused_classes(self):
         """
-        Adapt the model to ignore unused classes by setting their weights to zero
-        and excluding them from optimization.
+        Adapt the model to ignore unused classes by removing them from the model.
+        This reduces the model size and computational complexity.
         """
-        # TODO-AIDER: implement this function: change self.cc and self.num_c
+        if not self.unmentioned_classes:
+            # No unused classes, nothing to do
+            return
+            
+        # Create new list of classes excluding unmentioned ones
+        new_cc = [c for c in self.cc if c not in self.unmentioned_classes]
+        
+        # Update class symbols and attributes
+        old_cc = self.cc
+        self.cc = new_cc
+        self.num_c = len(new_cc)
+        
+        # Remove attributes for unmentioned classes
+        for c in self.unmentioned_classes:
+            if hasattr(self, c.name):
+                delattr(self, c.name)
+        
+        # Update class_labels if they exist
+        if hasattr(self, 'class_labels') and self.class_labels:
+            # Create mapping from old class symbols to new indices
+            old_to_new_idx = {}
+            for new_idx, new_c in enumerate(new_cc):
+                # Find the old index of this class symbol
+                old_idx = old_cc.index(new_c)
+                old_to_new_idx[old_idx + 1] = new_idx + 1  # +1 because class labels are 1-indexed
+            
+            # Update class_labels dictionary
+            new_class_labels = {}
+            for old_key, label in self.class_labels.items():
+                if old_key in old_to_new_idx:
+                    new_class_labels[old_to_new_idx[old_key]] = label
+            
+            self.class_labels = new_class_labels
+            
+            # Recreate the c dictionary if it exists
+            if hasattr(self, 'c') and self.c:
+                self.process_class_labels()
 
     def _initialize_weight_matrix(self):
         """
