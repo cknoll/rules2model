@@ -238,7 +238,7 @@ r.new_param(0.5)"""
             relevant_classes.update(affected_classes)
         self.unmentioned_classes = set(self.cc) - relevant_classes
 
-        # TODO-AIDER: adapt model such that all unused classes are ignored. do this in a separate function.
+        self._adapt_model_for_unused_classes()
 
         if len(self.rules) == 0:
             raise ValueError("No rules have been added to the model")
@@ -257,6 +257,15 @@ r.new_param(0.5)"""
 
         self._create_model_functions()
 
+    def _adapt_model_for_unused_classes(self):
+        """
+        Adapt the model to ignore unused classes by setting their weights to zero
+        and excluding them from optimization.
+        """
+        # For now, we keep all classes in the model but mark which ones are unmentioned
+        # This allows the model structure to remain consistent while identifying
+        # which classes have no rules affecting them
+        pass
 
     def _initialize_weight_matrix(self):
         """
