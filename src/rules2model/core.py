@@ -71,6 +71,7 @@ functions,
 
         self.relevant_classes: set
         self.unmentioned_classes: set
+        self.unmentioned_class_int_labels: list[int]
 
         if class_labels:
             assert isinstance(class_labels, dict)
@@ -268,40 +269,21 @@ r.new_param(0.5)"""
         if not self.unmentioned_classes:
             # No unused classes, nothing to do
             return
-            
-        # Create new list of classes excluding unmentioned ones
-        new_cc = [c for c in self.cc if c not in self.unmentioned_classes]
-        
+
         # Update class symbols and attributes
-        old_cc = self.cc
-        self.cc = new_cc
-        self.num_c = len(new_cc)
-        
-        # Remove attributes for unmentioned classes
-        for c in self.unmentioned_classes:
-            if hasattr(self, c.name):
-                delattr(self, c.name)
-        
-        # Update class_labels if they exist
-        if hasattr(self, 'class_labels') and self.class_labels:
-            # Create mapping from old class symbols to new indices
-            old_to_new_idx = {}
-            for new_idx, new_c in enumerate(new_cc):
-                # Find the old index of this class symbol
-                old_idx = old_cc.index(new_c)
-                old_to_new_idx[old_idx + 1] = new_idx + 1  # +1 because class labels are 1-indexed
-            
-            # Update class_labels dictionary
-            new_class_labels = {}
-            for old_key, label in self.class_labels.items():
-                if old_key in old_to_new_idx:
-                    new_class_labels[old_to_new_idx[old_key]] = label
-            
-            self.class_labels = new_class_labels
-            
-            # Recreate the c dictionary if it exists
-            if hasattr(self, 'c') and self.c:
-                self.process_class_labels()
+        self.original_cc = self.cc
+        self.cc: list[sp.Symbol] = []
+        self.class_usage_mask: list[bool] = []
+        self.unmentioned_class_int_labels = []
+        for c_symb in self.original_cc:
+            if c_symb not in self.unmentioned_classes:
+                self.cc.append(c_symb)
+                # note class labels are 1-based
+                self.class_usage_mask.append(True)
+            else:
+                self.unmentioned_class_int_labels.append(int(c_symb.name[1:]))
+                self.class_usage_mask.append(False)
+        self.num_c = len(self.cc)
 
     def _initialize_weight_matrix(self):
         """
@@ -478,7 +460,11 @@ and self.W
             # Avoid log(0) by adding small epsilon
             epsilon = 1e-15
             probabilities = np.clip(probabilities, epsilon, 1 - epsilon)
-            total_loss -= np.log(probabilities[int(y_data[i])])
+
+            # TODO-AIDER: y_index is wrong if we have something in self.unmentioned_classes
+            # solve this by creating a mapping from y_data to [0, num_c-1]
+            y_index = int(y_data[i])
+            total_loss -= np.log(probabilities[y_index])
 
         return total_loss / N
 
@@ -536,6 +522,12 @@ and self.W
         # Prepare data
         X_data = training_data[:, :-1]  # Input features
         y_data = training_data[:, -1]   # Class labels
+
+        # from both x_data and y_data remove those rows where y_data is in self.unmentioned_class_int_labels
+        X_data = X_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
+        y_data = y_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
+
+        IPS()
 
         assert self._model_func is not None
 
