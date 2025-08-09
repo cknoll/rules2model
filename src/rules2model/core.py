@@ -72,6 +72,8 @@ functions,
         self.relevant_classes: set
         self.unmentioned_classes: set
         self.unmentioned_class_int_labels: list[int]
+        self.index_map_o2n: dict[int, int]
+        self.index_map_n2o: dict[int, int]
 
         if class_labels:
             assert isinstance(class_labels, dict)
@@ -275,10 +277,19 @@ r.new_param(0.5)"""
         self.cc: list[sp.Symbol] = []
         self.class_usage_mask: list[bool] = []
         self.unmentioned_class_int_labels = []
-        for c_symb in self.original_cc:
+
+        # maps old index (w.r.t. self.cc) to new index
+        self.index_map_o2n = {}
+        # maps new index (w.r.t. self.cc) to old index
+        self.index_map_n2o = {}
+
+        for orig_idx, c_symb in enumerate(self.original_cc):
             if c_symb not in self.unmentioned_classes:
+                new_idx = len(self.cc)
+                self.index_map_o2n[orig_idx] = new_idx
+                self.index_map_n2o[new_idx] = orig_idx
                 self.cc.append(c_symb)
-                # note class labels are 1-based
+                # note: class labels are 1-based
                 self.class_usage_mask.append(True)
             else:
                 self.unmentioned_class_int_labels.append(int(c_symb.name[1:]))
@@ -422,10 +433,12 @@ and self.W
             P (array-like, optional): Parameter values
 
         Returns:
-            int: Predicted class index
+            int: Predicted class label (1-based)
         """
         probabilities = self.model_softmax(X, P)
-        return int(np.argmax(probabilities))
+
+        new_index = int(np.argmax(probabilities))
+        return self.index_map_n2o[new_index]
 
     def _create_model_functions(self):
         """
@@ -461,12 +474,8 @@ and self.W
             epsilon = 1e-15
             probabilities = np.clip(probabilities, epsilon, 1 - epsilon)
 
-            # Map original class label to new class index
-            original_class_label = int(y_data[i])
-            # Find which position this class has in the reduced cc list
-            original_class_symbol = sp.Symbol(f'c{original_class_label}', real=True)
-            y_index = self.cc.index(original_class_symbol)
-            total_loss -= np.log(probabilities[y_index])
+            # Map original class label (1-based) to new class index (0-based)
+            total_loss -= np.log(probabilities[self.index_map_o2n[int(y_data[i]) - 1]])
 
         return total_loss / N
 
@@ -496,12 +505,9 @@ and self.W
             all_inputs = list(X_data[i]) + list(params)
             jacobian = np.array(self._jacobian_func(*all_inputs), dtype=float)
 
-            # Gradient of cross-entropy loss
-            y_true = int(y_data[i])
-
             # Gradient of softmax cross-entropy
             grad_softmax = probabilities.copy()
-            grad_softmax[y_true] -= 1
+            grad_softmax[self.index_map_o2n[int(y_data[i]) - 1]] -= 1
 
             # Chain rule: grad_loss = grad_softmax @ jacobian
             total_grad += grad_softmax @ jacobian
@@ -522,14 +528,12 @@ and self.W
             raise ValueError("No rules have been added to the model")
 
         # Prepare data
-        X_data = training_data[:, :-1]  # Input features
-        y_data = training_data[:, -1]   # Class labels
+        self._X_data = training_data[:, :-1]  # Input features
+        self._y_data = training_data[:, -1]   # Class labels
 
         # from both x_data and y_data remove those rows where y_data is in self.unmentioned_class_int_labels
-        X_data = X_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
-        y_data = y_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
-
-        IPS()
+        self._X_data = self._X_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
+        self._y_data = self._y_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
 
         assert self._model_func is not None
 
@@ -545,14 +549,14 @@ and self.W
         initial_params = np.array(initial_params)
 
         if print_info:
-            initial_loss = self._loss_function(initial_params, X_data, y_data)
+            initial_loss = self._loss_function(initial_params, self._X_data, self._y_data)
             print(f"Initial loss: {initial_loss:.6f}")
 
         # Optimize using BFGS
         result = minimize(
             fun=self._loss_function,
             x0=initial_params,
-            args=(X_data, y_data),
+            args=(self._X_data, self._y_data),
             method='BFGS',
             jac=self._loss_gradient,
             options={'maxiter': max_steps}
@@ -573,15 +577,15 @@ and self.W
                     weight_idx += 1
 
         if print_info:
-            final_loss = self._loss_function(optimized_params, X_data, y_data)
+            final_loss = self._loss_function(optimized_params, self._X_data, self._y_data)
             print(f"Final loss: {final_loss:.6f}")
 
             # Calculate accuracy
             correct_predictions = 0
-            for i in range(len(y_data)):
-                predicted_class = self.predict(X_data[i])
-                if predicted_class == int(y_data[i]):
+            for i in range(len(self._y_data)):
+                predicted_class = self.predict(self._X_data[i])
+                if predicted_class == int(self._y_data[i]):
                     correct_predictions += 1
 
-            accuracy = correct_predictions / len(y_data) * 100
+            accuracy = correct_predictions / len(self._y_data) * 100
             print(f"Training accuracy: {accuracy:.2f}%")
