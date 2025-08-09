@@ -193,6 +193,32 @@ r.new_param(0.5)"""
         # Add the combined rule to the model
         self.rules.append((combined_expr, affected_classes, description))
 
+    def and_combine_conditions(self, *conditions: tuple[dict], affected_classes: tuple, description: str|None=None):
+        """
+        Combine multiple conditions with AND logic and add the combined rule to the model.
+        """
+        if len(conditions) < 2:
+            raise ValueError("At least 2 rules are required for AND combination")
+
+        # Combine affected classes (intersection of all affected classes)
+        descriptions = []
+
+        # Create AND expression: r1 * r2 * ... * rn
+        combined_expr = 1
+        for rule in conditions:
+            if rule['description']:
+                descriptions.append(rule['description'])
+            combined_expr *= rule['condition_expr']
+
+        if description is None:
+            # Create combined description
+            description = f"AND({', '.join(descriptions)})"
+
+        if isinstance(affected_classes, sp.Symbol):
+            affected_classes = (affected_classes,)
+        # Add the combined rule to the model
+        self.rules.append((combined_expr, affected_classes, description))
+
     def create_symbolic_model(self) -> None:
         """
         Create symbolic model output and model functions.

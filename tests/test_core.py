@@ -56,10 +56,10 @@ class TestCore(unittest.TestCase):
                 "bb_start_x_rel",  # x6
                 "bb_start_y_rel",  # x7
                 "bb_center_y_total_rel",  # x8
-                "no_chars_in_group1_rel",  # x9
-                "no_chars_in_group2_rel",  # x10
-                "no_chars_in_group3_rel",  # x11
-                "no_chars_in_group4_rel",  # x12
+                "fr_chars_in_group1",  # x9
+                "fr_chars_in_group2",  # x10
+                "fr_chars_in_group3",  # x11
+                "fr_chars_in_group4",  # x12
                 "first_page",  # x13
                 "last_page",  # x14
                 "has_eqn_tag1",  # x15
@@ -120,7 +120,15 @@ class TestCore(unittest.TestCase):
 
         r1 = r.new_condition(prm.no_chars_rel > p(0.8))
         r2 = r.new_condition(prm.no_chars_rel < p(0.9))
-        # r.and_combine_conditions(r1, r2, (r.c["ordinary text line"]))
+        r.and_combine_conditions(r1, r2, affected_classes=r.c["complete ordinary text line"])
+
+        r1 = r.new_condition(prm.bb_center_x_rel > p(0.2),)
+        r2 = r.new_condition(prm.bb_center_x_rel < p(0.8),)
+        r.and_combine_conditions(
+            r1, r2, affected_classes=r.c["part of formula (display mode)"], description="bbox near center"
+        )
+
+        r.add_rule(prm.no_chars_rel < p(0.3), (r.c["part of formula (display mode)"]), "only few chars")
 
         r.create_symbolic_model()
 
