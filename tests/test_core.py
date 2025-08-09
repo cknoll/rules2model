@@ -1,6 +1,7 @@
 import unittest
 import numpy as np
 import pandas as pd
+import os
 
 from rules2model import Rules2ClassificationModel, NamedParameters
 
@@ -138,15 +139,22 @@ class TestCore(unittest.TestCase):
         r.create_symbolic_model()
         r.create_pytorch_model()
 
-
-        # NOTE: this is very slow
-        # r.fit_to_data(data)
-        r.fit_to_data_pytorch(data, epochs=100, print_info=True)
+        model_file = "tests/testdata/trained_bbox_model.pkl"
+        
+        # Check if model file exists, if not train and save
+        if not os.path.exists(model_file):
+            print("Training model (this may take a while)...")
+            # NOTE: this is very slow
+            # r.fit_to_data(data)
+            r.fit_to_data_pytorch(data, epochs=100, print_info=True)
+            r.save_model(model_file)
+            print(f"Model saved to {model_file}")
+        else:
+            print(f"Loading existing model from {model_file}")
+            r = Rules2ClassificationModel.load_model(model_file)
 
         self.assertEqual(r.num_c, 3)
         self.assertEqual(r._symbolic_model_output.shape, (r.num_c, 1))
-
-        # TODO-AIDER: save the model and load it again (test, if model file is available, such that in a future run training is not necessary)
 
         IPS()
 

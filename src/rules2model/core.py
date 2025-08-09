@@ -3,6 +3,8 @@ import sympy as sp
 from sympy.core.relational import _Inequality, _Greater, _Less
 from scipy.optimize import minimize
 from scipy.special import softmax
+import pickle
+import os
 from .release import __version__
 
 # for debugging
@@ -729,3 +731,68 @@ and self.W
                 _, predicted = torch.max(outputs, 1)
                 accuracy = (predicted == y_tensor).float().mean().item() * 100
                 print(f"Training accuracy: {accuracy:.2f}%")
+
+        def save_model(self, filepath: str):
+            """
+            Save the trained model to a file.
+        
+            Args:
+                filepath (str): Path where to save the model
+            """
+            model_data = {
+                'num_x': self.num_x,
+                'num_c': self.num_c,
+                'sigma': self.sigma,
+                'backend': self.backend,
+                'device': self.device,
+                'class_labels': getattr(self, 'class_labels', None),
+                'rules': self.rules,
+                'pp': self.pp,
+                'P_original': self.P_original,
+                'P': self.P,
+                'W_original': self.W_original,
+                'W': self.W,
+                'all_params': self.all_params,
+                'version': __version__
+            }
+        
+            with open(filepath, 'wb') as f:
+                pickle.dump(model_data, f)
+    
+        @classmethod
+        def load_model(cls, filepath: str):
+            """
+            Load a trained model from a file.
+        
+            Args:
+                filepath (str): Path to the saved model file
+            
+            Returns:
+                Rules2ClassificationModel: The loaded model
+            """
+            with open(filepath, 'rb') as f:
+                model_data = pickle.load(f)
+        
+            # Create new model instance
+            model = cls(
+                num_x=model_data['num_x'],
+                num_c=model_data['num_c'],
+                sigma=model_data['sigma'],
+                class_labels=model_data.get('class_labels'),
+                backend=model_data.get('backend', 'sympy'),
+                device=model_data.get('device', 'cpu')
+            )
+        
+            # Restore model state
+            model.rules = model_data['rules']
+            model.pp = model_data['pp']
+            model.P_original = model_data['P_original']
+            model.P = model_data['P']
+            model.W_original = model_data['W_original']
+            model.W = model_data['W']
+            model.all_params = model_data['all_params']
+        
+            # Recreate symbolic model
+            model.create_symbolic_model()
+        
+            return model
