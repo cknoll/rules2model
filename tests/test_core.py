@@ -24,17 +24,17 @@ class TestCore(unittest.TestCase):
         r = Rules2ClassificationModel(num_x=10, num_c=5, sigma=25)
         p = r.new_param
 
-        r.add_rule(r.x1 > p(0.15), (r.c0, r.c1), "voltage should be high enough")
-        r.add_rule(r.x1 > p(0.5), (r.c2,), "voltage must be even higher for C2")
-        r.add_rule(r.x2 < p(200), (r.c3, r.c4), "temperature cannot be too high")
+        r.add_rule(r.x1 > p(0.15), (r.c1, r.c2), "voltage should be high enough")
+        r.add_rule(r.x1 > p(0.5), (r.c3,), "voltage must be even higher for C2")
+        r.add_rule(r.x2 < p(200), (r.c4, r.c5), "temperature cannot be too high")
 
-        r.add_rule(r.x3 > p(1), (r.c3, r.c1), "dummy rule")
+        r.add_rule(r.x3 > p(1), (r.c4, r.c2), "dummy rule")
 
-        r1 = r.new_rule(r.x5 < p(.1), (r.c3,), "x5 very small")
-        r2 = r.new_rule(r.x5 > p(.9), (r.c3,), "x5 quite big")
+        r1 = r.new_condition(r.x5 < p(.1), "x5 very small")
+        r2 = r.new_condition(r.x5 > p(.9), "x5 quite big")
         # combine the two rules to a new rule which is triggered if at least one of the part-rules is triggered
         # r1 and r2 itself should not be considered in the final model.
-        r.or_combine_rules(r1, r2)
+        r.or_combine_conditions(r1, r2, affected_classes=r.c4, description="x5 either small or big")
 
         r.create_symbolic_model()
 
@@ -46,7 +46,7 @@ class TestCore(unittest.TestCase):
 
         xx = data[:, :-1]
         yy = data[:, -1]
-        n_params = NamedParameters(
+        prm = NamedParameters(
             [
                 "no_chars_rel",  # x1
                 "bb_width_rel",  # x2
@@ -68,8 +68,30 @@ class TestCore(unittest.TestCase):
             ]
         )
 
+        class_labels = {
+            1: "(part of) title",  # main heading
+            2: "(part of) author information",  # including affiliations
+            3: "(part of) abstract text",
+            4: "complete ordinary text line",
+            5: "partial ordinary text line",
+            6: "part of formula (display mode)",
+            7: "formula enumeration or tag",
+            8: "caption (of figure, table, ...)",
+            9: "(part of) page footer (footnote)",
+            10: "(part of) page footer (metadata)",
+            11: "(part of) metadata (keywords, ...)",
+            12: "(part of) intermediate heading",
+            13: "complete formula (display mode)",
+            14: "(part of) table",
+            15: "(part of) listing",
+            16: "(part of) figure",
+            17: "vertical annotation",
+            18: "page number",
+            19: "unknown class",
+        }
+
         # create pd.DataFrame
-        df = pd.DataFrame(xx, columns=n_params.para_names)
+        df = pd.DataFrame(xx, columns=prm.para_names)
         df["y"] = yy
 
         # delete those rows where y is a class which occurs less then 5 times:
@@ -78,7 +100,30 @@ class TestCore(unittest.TestCase):
         # 2. select those rows where y in a value in frequent_values
         df2 = df[df["y"].isin(frequent_values.index)]
 
+        r = Rules2ClassificationModel(num_x=prm.N, num_c=19, sigma=25, class_labels=class_labels)
+        p = r.new_param
 
-        r = Rules2ClassificationModel(num_x=n_params.N, num_c=19, sigma=25)
+        r.add_rule(
+            prm.has_eqn_tag1 > p(0.5), (r.c["formula enumeration or tag"]), "eqn tag pattern1 matching"
+        )
+        r.add_rule(
+            prm.has_eqn_tag2 > p(0.5), (r.c["formula enumeration or tag"]), "eqn tag pattern2 matching"
+        )
+        r.add_rule(
+            prm.has_eqn_tag3 > p(0.5), (r.c["formula enumeration or tag"]), "eqn tag pattern3 matching"
+        )
 
-        IPS()
+        r1 = r.new_condition(prm.bb_center_x_rel < p(0.2), "bbox near left margin")
+        r2 = r.new_condition(prm.bb_center_x_rel > p(0.8), "bbox near right margin")
+
+        r.or_combine_conditions(r1, r2, affected_classes=r.c["formula enumeration or tag"])
+
+        r1 = r.new_condition(prm.no_chars_rel > p(0.8))
+        r2 = r.new_condition(prm.no_chars_rel < p(0.9))
+        # r.and_combine_conditions(r1, r2, (r.c["ordinary text line"]))
+
+        r.create_symbolic_model()
+
+        self.assertEqual(r._symbolic_model_output.shape, (19, 1))
+
+        # IPS()

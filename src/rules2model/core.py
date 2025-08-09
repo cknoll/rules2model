@@ -20,7 +20,7 @@ functions,
     allowing for gradient-based optimization while maintaining interpretability.
     """
 
-    def __init__(self, num_x, num_c, sigma=25):
+    def __init__(self, num_x, num_c, sigma=25, class_labels: dict|None = None):
         """
         Initialize the Rules2ClassificationModel.
 
@@ -33,17 +33,17 @@ functions,
         self.num_c = num_c
         self.sigma = sigma
 
-        # Create sympy symbols for input variables (x0, x1, ..., x_{num_x-1})
-        self.xx = [sp.Symbol(f'x{i}', real=True) for i in range(num_x)]
+        # Create sympy symbols for input variables (x0, x1, ..., x_{num_x})
+        self.xx = [sp.Symbol(f'x{i}', real=True) for i in range(1, num_x + 1)]
 
-        # Create sympy symbols for classes (c0, c1, ..., c_{num_c-1})
-        self.cc = [sp.Symbol(f'c{i}', real=True) for i in range(num_c)]
+        # Create sympy symbols for classes (c1, ..., c_{num_c})
+        self.cc = [sp.Symbol(f'c{i}', real=True) for i in range(1, num_c + 1)]
 
         # Create convenient attributes for accessing variables
-        for i, x in enumerate(self.xx):
-            setattr(self, f'x{i}', x)
-        for i, c in enumerate(self.cc):
-            setattr(self, f'c{i}', c)
+        for x in self.xx:
+            setattr(self, x.name, x)
+        for c in self.cc:
+            setattr(self, c.name, c)
 
         # Storage for rules and parameters
         self.rules = []  # List of (condition_expr, affected_classes, description)
@@ -67,6 +67,22 @@ functions,
         self._rule_expressions = None
         self._jacobian_matrix = None
         self._all_vars = None
+        self.c: dict[str, sp.Symbol]|None = None
+
+        if class_labels:
+            assert isinstance(class_labels, dict)
+            self.class_labels: dict[int, str] = class_labels
+            self.c = {}
+            self.process_class_labels()
+
+    def process_class_labels(self):
+        """
+        This method allows to access the class symbols by using the class name
+        """
+        assert len(self.cc) == len(self.class_labels)
+        for c_symb, (k, cls_name) in zip(self.cc, self.class_labels.items()):
+            assert c_symb.name.endswith(str(k))
+            self.c[cls_name] = c_symb
 
     def new_param(self, initial_value):
         """
@@ -110,7 +126,7 @@ r.new_param(0.5)"""
         sigmoid_expr = 1 / (1 + sp.exp(-self.sigma * expr))
         return sigmoid_expr
 
-    def add_rule(self, condition, affected_classes, description=""):
+    def add_rule(self, condition, affected_classes: tuple|sp.Symbol, description=""):
         """
         Add a rule to the model.
 
@@ -120,9 +136,12 @@ r.new_param(0.5)"""
             description (str): Human-readable description of the rule
         """
 
+        if isinstance(affected_classes, sp.Symbol):
+            affected_classes = (affected_classes,)
+
         self.rules.append((self.conv_condition2sigmoid_expr(condition), affected_classes, description))
 
-    def new_rule(self, condition, affected_classes, description=""):
+    def new_condition(self, condition, description=""):
         """
         Create a new rule but don't add it to the model yet.
         This allows for combining rules before adding them.
@@ -135,45 +154,44 @@ r.new_param(0.5)"""
         Returns:
             dict: Rule object that can be used with or_combine_rules
         """
-        rule = {
+        condition = {
             'condition_expr': self.conv_condition2sigmoid_expr(condition),
-            'affected_classes': affected_classes,
             'description': description
         }
-        return rule
+        return condition
 
-    def or_combine_rules(self, *rules):
+    def or_combine_conditions(self, *conditions: tuple[dict], affected_classes: tuple, description: str|None=None):
         """
-        Combine multiple rules with OR logic and add the combined rule to the model.
-        The individual rules are removed from pending_rules.
+        Combine multiple conditions with OR logic and add the combined rule to the model.
 
         Args:
-            *rules: Rule objects created with new_rule()
+            *conditions: condition objects created with new_condition()
+            *affected_classes: classes affected by the combined rule
         """
-        if len(rules) < 2:
+        if len(conditions) < 2:
             raise ValueError("At least 2 rules are required for OR combination")
 
         # Combine affected classes (union of all affected classes)
-        all_affected_classes = set()
         descriptions = []
 
-        for rule in rules:
-            all_affected_classes.update(rule['affected_classes'])
+        # Create OR expression: 1 - (1-r1) * (1-r2) * ... * (1-rn)
+        combined_expr = 1
+        for rule in conditions:
             if rule['description']:
                 descriptions.append(rule['description'])
-
-        # Create OR expression: 1 - (1-r1) * (1-r2) * ... * (1-rn)
-        # This ensures the combined rule is triggered if at least one part-rule is triggered
-        combined_expr = 1
-        for rule in rules:
             combined_expr *= (1 - rule['condition_expr'])
+
+        # This ensures the combined rule is triggered if at least one part-rule is triggered
         combined_expr = 1 - combined_expr
 
-        # Create combined description
-        combined_description = f"OR({', '.join(descriptions)})" if descriptions else "OR combination"
+        if description is None:
+            # Create combined description
+            description = f"OR({', '.join(descriptions)})"
 
+        if isinstance(affected_classes, sp.Symbol):
+            affected_classes = (affected_classes,)
         # Add the combined rule to the model
-        self.rules.append((combined_expr, tuple(all_affected_classes), combined_description))
+        self.rules.append((combined_expr, affected_classes, description))
 
     def create_symbolic_model(self) -> None:
         """
