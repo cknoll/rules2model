@@ -461,9 +461,11 @@ and self.W
             epsilon = 1e-15
             probabilities = np.clip(probabilities, epsilon, 1 - epsilon)
 
-            # TODO-AIDER: y_index is wrong if we have something in self.unmentioned_classes
-            # solve this by creating a mapping from y_data to [0, num_c-1]
-            y_index = int(y_data[i])
+            # Map original class label to new class index
+            original_class_label = int(y_data[i])
+            # Find which position this class has in the reduced cc list
+            original_class_symbol = sp.Symbol(f'c{original_class_label}', real=True)
+            y_index = self.cc.index(original_class_symbol)
             total_loss -= np.log(probabilities[y_index])
 
         return total_loss / N
