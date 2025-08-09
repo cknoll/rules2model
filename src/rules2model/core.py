@@ -97,12 +97,6 @@ functions,
         except ImportError:
             return False
 
-    def _ensure_pytorch_available(self):
-        """Raise error if PyTorch not available but requested"""
-        if not self._pytorch_backend_available:
-            raise ImportError("PyTorch backend requested but torch not installed. "
-                             "Install with: pip install torch")
-
     def process_class_labels(self):
         """
         This method allows to access the class symbols by using the class name
@@ -287,7 +281,6 @@ r.new_param(0.5)"""
 
     def create_pytorch_model(self, device=None):
         """Compile symbolic model to PyTorch"""
-        self._ensure_pytorch_available()
 
         if device is None:
             device = self.device
@@ -661,7 +654,7 @@ and self.W
 
         # Extract parameters from PyTorch model
         param_values = self.pytorch_model.get_parameter_values()
-        
+
         # Update self.P
         for i, param_sym in enumerate(self.pp):
             param_name = str(param_sym)
