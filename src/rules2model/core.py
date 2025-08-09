@@ -20,7 +20,8 @@ functions,
     allowing for gradient-based optimization while maintaining interpretability.
     """
 
-    def __init__(self, num_x, num_c, sigma=25, class_labels: dict|None = None):
+    def __init__(self, num_x, num_c, sigma=25, class_labels: dict|None = None,
+                 backend='sympy', device='cpu'):
         """
         Initialize the Rules2ClassificationModel.
 
@@ -28,10 +29,17 @@ functions,
             num_x (int): Number of input variables (x0, x1, ..., x_{num_x-1})
             num_c (int): Number of classes (c0, c1, ..., c_{num_c-1})
             sigma (float): Parameter for sigmoid function steepness
+            class_labels (dict, optional): Mapping from class indices to class names
+            backend (str): Backend to use ('sympy' or 'pytorch')
+            device (str): Device for PyTorch backend ('cpu' or 'cuda')
         """
         self.num_x = num_x
         self.num_c = num_c
         self.sigma = sigma
+        self.backend = backend
+        self.device = device
+        self.pytorch_model = None
+        self._pytorch_backend_available = self._check_pytorch_availability()
 
         # Create sympy symbols for input variables (x0, x1, ..., x_{num_x})
         self.xx = [sp.Symbol(f'x{i}', real=True) for i in range(1, num_x + 1)]
@@ -80,6 +88,20 @@ functions,
             self.class_labels: dict[int, str] = class_labels
             self.c = {}
             self.process_class_labels()
+
+    def _check_pytorch_availability(self) -> bool:
+        """Check if PyTorch is available"""
+        try:
+            import torch
+            return True
+        except ImportError:
+            return False
+
+    def _ensure_pytorch_available(self):
+        """Raise error if PyTorch not available but requested"""
+        if not self._pytorch_backend_available:
+            raise ImportError("PyTorch backend requested but torch not installed. "
+                             "Install with: pip install torch")
 
     def process_class_labels(self):
         """
@@ -262,6 +284,32 @@ r.new_param(0.5)"""
         self._all_vars = self.xx + self.all_params
 
         self._create_model_functions()
+
+    def create_pytorch_model(self, device=None):
+        """Compile symbolic model to PyTorch"""
+        self._ensure_pytorch_available()
+
+        if device is None:
+            device = self.device
+
+        # Ensure symbolic model exists
+        if self._symbolic_model_output is None:
+            self.create_symbolic_model()
+
+        # Import here to avoid dependency issues
+        from .pytorch_backend import SymbolicToPyTorchCompiler, Rules2ModelPyTorch
+
+        # Create PyTorch model
+        self.pytorch_model = Rules2ModelPyTorch(
+            rules=self.rules,
+            weight_matrix=self.ww,
+            input_symbols=self.xx,
+            param_symbols=self.pp,
+            initial_param_values=self.P,
+            initial_weights=self.W
+        ).to(device)
+
+        return self.pytorch_model
 
     def _adapt_model_for_unused_classes(self):
         """
@@ -589,3 +637,36 @@ and self.W
 
             accuracy = correct_predictions / len(self._y_data) * 100
             print(f"Training accuracy: {accuracy:.2f}%")
+
+    def _sync_parameters_to_pytorch(self):
+        """Sync parameters from SymPy model to PyTorch model"""
+        if self.pytorch_model is None:
+            return
+
+        # Sync rule parameters (self.P → pytorch_model parameters)
+        param_values = self.pytorch_model.get_parameter_values()
+        for i, param_sym in enumerate(self.pp):
+            if i < len(self.P):
+                param_values[str(param_sym)] = self.P[i]
+        self.pytorch_model.set_parameter_values(param_values)
+
+        # Sync weight matrix (self.W → pytorch_model weight parameters)
+        import torch
+        self.pytorch_model.weight_matrix.data = torch.FloatTensor(self.W).to(self.device)
+
+    def _sync_parameters_from_pytorch(self):
+        """Sync parameters from PyTorch model back to SymPy model"""
+        if self.pytorch_model is None:
+            return
+
+        # Extract parameters from PyTorch model
+        param_values = self.pytorch_model.get_parameter_values()
+        
+        # Update self.P
+        for i, param_sym in enumerate(self.pp):
+            param_name = str(param_sym)
+            if param_name in param_values:
+                self.P[i] = param_values[param_name]
+
+        # Update self.W
+        self.W = self.pytorch_model.weight_matrix.detach().cpu().numpy()
