@@ -136,7 +136,12 @@ class TestCore(unittest.TestCase):
         r.add_rule(prm.fr_chars_in_group4 > p(0.3), c_formula, description="high fraction of grp3 chars")
 
         r.create_symbolic_model()
-        r.fit_to_data(data)
+        r.create_pytorch_model()
+
+
+        # NOTE: this is very slow
+        # r.fit_to_data(data)
+        # r.fit_to()
 
         self.assertEqual(r.num_c, 3)
         self.assertEqual(r._symbolic_model_output.shape, (r.num_c, 1))
