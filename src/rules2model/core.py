@@ -663,3 +663,68 @@ and self.W
 
         # Update self.W
         self.W = self.pytorch_model.weight_matrix.detach().cpu().numpy()
+
+    def fit_to_data_pytorch(self, training_data, epochs=100, batch_size=32,
+                           learning_rate=0.01, print_info=True):
+        """Train using PyTorch backend with batch processing"""
+        if not self._pytorch_backend_available:
+            raise ImportError("PyTorch backend requested but torch not installed. "
+                             "Install with: pip install torch")
+
+        if self.pytorch_model is None:
+            self.create_pytorch_model()
+
+        import torch
+        import torch.nn as nn
+        from torch.utils.data import DataLoader, TensorDataset
+
+        # Prepare data (similar to existing fit_to_data)
+        X_data = training_data[:, :-1]  # Input features
+        y_data = training_data[:, -1]   # Class labels
+
+        # Filter out unmentioned classes
+        X_data = X_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
+        y_data = y_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
+
+        # Map class labels to new indices
+        y_mapped = np.array([self.index_map_o2n[int(y) - 1] for y in y_data])
+
+        # Convert to PyTorch tensors
+        X_tensor = torch.FloatTensor(X_data).to(self.device)
+        y_tensor = torch.LongTensor(y_mapped).to(self.device)
+
+        # Create DataLoader
+        dataset = TensorDataset(X_tensor, y_tensor)
+        dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
+
+        # Setup optimizer and loss
+        optimizer = torch.optim.Adam(self.pytorch_model.parameters(), lr=learning_rate)
+        criterion = nn.CrossEntropyLoss()
+
+        # Training loop
+        self.pytorch_model.train()
+        for epoch in range(epochs):
+            total_loss = 0.0
+            for batch_X, batch_y in dataloader:
+                optimizer.zero_grad()
+                outputs = self.pytorch_model(batch_X)
+                loss = criterion(outputs, batch_y)
+                loss.backward()
+                optimizer.step()
+                total_loss += loss.item()
+
+            if print_info and (epoch + 1) % 10 == 0:
+                avg_loss = total_loss / len(dataloader)
+                print(f"Epoch [{epoch+1}/{epochs}], Loss: {avg_loss:.6f}")
+
+        # Sync parameters back to SymPy model
+        self._sync_parameters_from_pytorch()
+
+        if print_info:
+            # Calculate final accuracy
+            self.pytorch_model.eval()
+            with torch.no_grad():
+                outputs = self.pytorch_model(X_tensor)
+                _, predicted = torch.max(outputs, 1)
+                accuracy = (predicted == y_tensor).float().mean().item() * 100
+                print(f"Training accuracy: {accuracy:.2f}%")
