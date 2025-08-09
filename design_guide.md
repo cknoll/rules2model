@@ -7,7 +7,7 @@ This document outlines a step-by-step approach to add PyTorch backend support to
 ## Goals
 
 1. **Preserve existing API**: Keep the intuitive rule creation interface (`r.x1 > p(0.15)`)
-2. **Add PyTorch backend**: Enable GPU acceleration and batch processing
+2. **Add PyTorch backend**: Enable GPU acceleration and batch processing (Note: on current development machine there is no GPU)
 3. **Maintain interpretability**: Keep symbolic expressions for rule inspection
 4. **Hybrid approach**: Allow users to choose between SymPy and PyTorch backends
 5. **Backward compatibility**: Existing code should work without changes
@@ -26,7 +26,7 @@ Rule Definition → create_symbolic_model() → PyTorch Compilation → fit_to_d
 
 ## Implementation Steps
 
-### Step 1: Add PyTorch Dependency
+### Step 1 [Done]: Add PyTorch Dependency
 
 **File**: `requirements.txt`
 
@@ -57,49 +57,49 @@ from typing import Dict, List, Tuple
 
 class SymbolicToPyTorchCompiler:
     """Converts SymPy expressions to PyTorch operations"""
-    
+
     def __init__(self, sigma: float = 25):
         self.sigma = sigma
         self.symbol_to_param: Dict[sp.Symbol, nn.Parameter] = {}
-    
-    def compile_rule_expression(self, sympy_expr: sp.Expr, 
+
+    def compile_rule_expression(self, sympy_expr: sp.Expr,
                                input_symbols: List[sp.Symbol],
                                param_symbols: List[sp.Symbol]) -> 'RuleModule':
         """Convert a single rule expression to PyTorch module"""
-        
+
     def compile_sigmoid_condition(self, condition_expr: sp.Expr) -> 'SigmoidConditionModule':
         """Convert sigmoid-based condition to PyTorch"""
-        
-    def create_parameter_mapping(self, param_symbols: List[sp.Symbol], 
+
+    def create_parameter_mapping(self, param_symbols: List[sp.Symbol],
                                 initial_values: List[float]) -> Dict[sp.Symbol, nn.Parameter]:
         """Create mapping from SymPy symbols to PyTorch parameters"""
 
 class RuleModule(nn.Module):
     """PyTorch module for a single rule evaluation"""
-    
+
     def __init__(self, rule_expr, input_dim: int, param_mapping: Dict):
         super().__init__()
         # Store compiled rule logic
-        
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Evaluate rule for batch of inputs"""
 
 class Rules2ModelPyTorch(nn.Module):
     """Complete PyTorch model wrapping all rules and weight matrix"""
-    
-    def __init__(self, rules: List, weight_matrix: sp.Matrix, 
+
+    def __init__(self, rules: List, weight_matrix: sp.Matrix,
                  input_symbols: List[sp.Symbol], param_symbols: List[sp.Symbol],
                  initial_param_values: List[float], initial_weights: np.ndarray):
         super().__init__()
         # Compile all rules
         # Create weight matrix parameters
-        
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Forward pass: evaluate rules and apply weight matrix"""
-        
+
     def predict_proba(self, x: torch.Tensor) -> torch.Tensor:
         """Get class probabilities using softmax"""
-        
+
     def predict(self, x: torch.Tensor) -> torch.Tensor:
         """Get class predictions"""
 ```
@@ -118,7 +118,7 @@ class Rules2ModelPyTorch(nn.Module):
 
 #### 3.1 Add Backend Selection to Constructor
 ```python
-def __init__(self, num_x, num_c, sigma=25, class_labels: dict|None = None, 
+def __init__(self, num_x, num_c, sigma=25, class_labels: dict|None = None,
              backend='sympy', device='cpu'):
     # ... existing initialization ...
     self.backend = backend  # 'sympy' or 'pytorch'
@@ -149,17 +149,17 @@ def _ensure_pytorch_available(self):
 def create_pytorch_model(self, device=None):
     """Compile symbolic model to PyTorch"""
     self._ensure_pytorch_available()
-    
+
     if device is None:
         device = self.device
-    
+
     # Ensure symbolic model exists
     if self._symbolic_model_output is None:
         self.create_symbolic_model()
-    
+
     # Import here to avoid dependency issues
     from .pytorch_backend import SymbolicToPyTorchCompiler, Rules2ModelPyTorch
-    
+
     # Create PyTorch model
     self.pytorch_model = Rules2ModelPyTorch(
         rules=self.rules,
@@ -169,7 +169,7 @@ def create_pytorch_model(self, device=None):
         initial_param_values=self.P,
         initial_weights=self.W
     ).to(device)
-    
+
     return self.pytorch_model
 ```
 
@@ -179,7 +179,7 @@ def _sync_parameters_to_pytorch(self):
     """Sync parameters from SymPy model to PyTorch model"""
     if self.pytorch_model is None:
         return
-    
+
     # Sync rule parameters (self.P → pytorch_model parameters)
     # Sync weight matrix (self.W → pytorch_model weight parameters)
 
@@ -187,48 +187,48 @@ def _sync_parameters_from_pytorch(self):
     """Sync parameters from PyTorch model back to SymPy model"""
     if self.pytorch_model is None:
         return
-    
+
     # Extract parameters from PyTorch model
     # Update self.P and self.W
 ```
 
 #### 3.5 Add PyTorch Training Method
 ```python
-def fit_to_data_pytorch(self, training_data, epochs=100, batch_size=32, 
+def fit_to_data_pytorch(self, training_data, epochs=100, batch_size=32,
                        learning_rate=0.01, print_info=True):
     """Train using PyTorch backend with batch processing"""
     self._ensure_pytorch_available()
-    
+
     if self.pytorch_model is None:
         self.create_pytorch_model()
-    
+
     import torch
     import torch.nn as nn
     from torch.utils.data import DataLoader, TensorDataset
-    
+
     # Prepare data (similar to existing fit_to_data)
     X_data = training_data[:, :-1]
     y_data = training_data[:, -1]
-    
+
     # Filter out unmentioned classes
     X_data = X_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
     y_data = y_data[~np.isin(y_data, self.unmentioned_class_int_labels)]
-    
+
     # Map class labels to new indices
     y_mapped = np.array([self.index_map_o2n[int(y) - 1] for y in y_data])
-    
+
     # Convert to PyTorch tensors
     X_tensor = torch.FloatTensor(X_data).to(self.device)
     y_tensor = torch.LongTensor(y_mapped).to(self.device)
-    
+
     # Create DataLoader
     dataset = TensorDataset(X_tensor, y_tensor)
     dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
-    
+
     # Setup optimizer and loss
     optimizer = torch.optim.Adam(self.pytorch_model.parameters(), lr=learning_rate)
     criterion = nn.CrossEntropyLoss()
-    
+
     # Training loop
     self.pytorch_model.train()
     for epoch in range(epochs):
@@ -240,14 +240,14 @@ def fit_to_data_pytorch(self, training_data, epochs=100, batch_size=32,
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
-        
+
         if print_info and (epoch + 1) % 10 == 0:
             avg_loss = total_loss / len(dataloader)
             print(f"Epoch [{epoch+1}/{epochs}], Loss: {avg_loss:.6f}")
-    
+
     # Sync parameters back to SymPy model
     self._sync_parameters_from_pytorch()
-    
+
     if print_info:
         # Calculate final accuracy
         self.pytorch_model.eval()
@@ -260,12 +260,12 @@ def fit_to_data_pytorch(self, training_data, epochs=100, batch_size=32,
 
 #### 3.6 Modify Existing Methods for Backend Selection
 ```python
-def fit_to_data(self, training_data, max_steps=10, print_info=True, 
+def fit_to_data(self, training_data, max_steps=10, print_info=True,
                use_pytorch=None, **pytorch_kwargs):
     """Fit model - auto-select backend or use specified"""
     if use_pytorch is None:
         use_pytorch = (self.backend == 'pytorch' and self._pytorch_backend_available)
-    
+
     if use_pytorch:
         # Default PyTorch parameters
         pytorch_params = {
@@ -274,7 +274,7 @@ def fit_to_data(self, training_data, max_steps=10, print_info=True,
             'learning_rate': 0.01
         }
         pytorch_params.update(pytorch_kwargs)
-        return self.fit_to_data_pytorch(training_data, print_info=print_info, 
+        return self.fit_to_data_pytorch(training_data, print_info=print_info,
                                        **pytorch_params)
     else:
         # Use existing SymPy implementation
@@ -316,7 +316,7 @@ import pytest
 from rules2model import Rules2ClassificationModel
 
 class TestPyTorchBackend(unittest.TestCase):
-    
+
     def setUp(self):
         # Check if PyTorch is available
         try:
@@ -324,7 +324,7 @@ class TestPyTorchBackend(unittest.TestCase):
             self.pytorch_available = True
         except ImportError:
             self.pytorch_available = False
-    
+
     @pytest.mark.skipif(not pytorch_available, reason="PyTorch not available")
     def test_pytorch_model_creation(self):
         """Test that PyTorch model can be created"""
@@ -333,17 +333,17 @@ class TestPyTorchBackend(unittest.TestCase):
         r.create_symbolic_model()
         pytorch_model = r.create_pytorch_model()
         self.assertIsNotNone(pytorch_model)
-    
+
     @pytest.mark.skipif(not pytorch_available, reason="PyTorch not available")
     def test_parameter_sync(self):
         """Test parameter synchronization between backends"""
         # Test that parameters sync correctly
-        
+
     @pytest.mark.skipif(not pytorch_available, reason="PyTorch not available")
     def test_pytorch_training(self):
         """Test PyTorch training produces reasonable results"""
         # Create simple dataset and verify training works
-        
+
     def test_fallback_to_sympy(self):
         """Test graceful fallback when PyTorch not available"""
         # Test that specifying pytorch backend falls back gracefully
@@ -420,7 +420,7 @@ try:
     r_pytorch.add_rule(r_pytorch.x1 > r_pytorch.p(0.3), r_pytorch.c1, "x1 threshold")
     r_pytorch.create_symbolic_model()
     r_pytorch.fit_to_data(training_data, epochs=50, batch_size=32)
-    
+
     print("PyTorch backend completed successfully!")
 except ImportError:
     print("PyTorch not available, install with: pip install torch")
@@ -494,7 +494,7 @@ def and_combine_torch(rule_outputs):
 ## Future Extensions (Not in Initial Implementation)
 
 1. **Advanced optimizers**: Support for different PyTorch optimizers
-2. **Learning rate scheduling**: Adaptive learning rates  
+2. **Learning rate scheduling**: Adaptive learning rates
 3. **Regularization**: L1/L2 regularization for parameters
 4. **Model serialization**: Save/load PyTorch models
 5. **Mixed precision training**: FP16 support
