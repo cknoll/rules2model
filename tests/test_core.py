@@ -124,13 +124,19 @@ class TestCore(unittest.TestCase):
 
         r1 = r.new_condition(prm.bb_center_x_rel > p(0.2),)
         r2 = r.new_condition(prm.bb_center_x_rel < p(0.8),)
-        r.and_combine_conditions(
-            r1, r2, affected_classes=r.c["part of formula (display mode)"], description="bbox near center"
-        )
 
-        r.add_rule(prm.no_chars_rel < p(0.3), (r.c["part of formula (display mode)"]), "only few chars")
+        c_formula = r.c["part of formula (display mode)"]
+        r.and_combine_conditions(r1, r2, affected_classes=c_formula, description="bbox near center")
+
+        r.add_rule(prm.no_chars_rel < p(0.3), c_formula, "only few chars")
+
+        r.add_rule(prm.fr_chars_in_group1 < p(0.5), c_formula, description="not so many ordinary chars")
+        r.add_rule(prm.fr_chars_in_group2 > p(0.3), c_formula, description="high fraction of grp2 chars")
+        r.add_rule(prm.fr_chars_in_group3 > p(0.3), c_formula, description="high fraction of grp2 chars")
+        r.add_rule(prm.fr_chars_in_group4 > p(0.3), c_formula, description="high fraction of grp3 chars")
 
         r.create_symbolic_model()
+        r.fit_to_data(data)
 
         self.assertEqual(r._symbolic_model_output.shape, (19, 1))
 
