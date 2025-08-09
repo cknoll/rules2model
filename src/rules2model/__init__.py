@@ -14,6 +14,7 @@ try:
     from . import core
     from .core import *
     from .core import Rules2ClassificationModel
+    from .named_parameters import NamedParameters
 except ImportError:
     import os
     import sys
