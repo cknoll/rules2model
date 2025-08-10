@@ -104,6 +104,7 @@ class TestCore(unittest.TestCase):
         r = Rules2ClassificationModel(num_x=prm.N, num_c=19, sigma=25, class_labels=class_labels)
         p = r.new_param
 
+        # TODO: these binary rules no not need a trainable parameter
         r.add_rule(
             prm.has_eqn_tag1 > p(0.5), (r.c["formula enumeration or tag"]), "eqn tag pattern1 matching"
         )
@@ -139,14 +140,16 @@ class TestCore(unittest.TestCase):
         r.create_symbolic_model()
         r.create_pytorch_model()
 
-        model_file = "tests/testdata/trained_bbox_model.pkl"
-        
+
+        N_epochs = 50
+        model_file = f"tests/testdata/trained_bbox_model_{N_epochs}.pkl"
+
         # Check if model file exists, if not train and save
         if not os.path.exists(model_file):
             print("Training model (this may take a while)...")
             # NOTE: this is very slow
             # r.fit_to_data(data)
-            r.fit_to_data_pytorch(data, epochs=100, print_info=True)
+            r.fit_to_data_pytorch(data, epochs=N_epochs, print_info=True)
             r.save_model(model_file)
             print(f"Model saved to {model_file}")
         else:
@@ -156,6 +159,6 @@ class TestCore(unittest.TestCase):
         self.assertEqual(r.num_c, 3)
         self.assertEqual(r._symbolic_model_output.shape, (r.num_c, 1))
 
-        IPS()
+        IPS(print_tb=-1)
 
         # IPS()
