@@ -149,7 +149,7 @@ class TestCore(unittest.TestCase):
             # NOTE: this is very slow
             # r.fit_to_data(data)
             r.fit_to_data_pytorch(data, epochs=N_epochs, print_info=True)
-            # r.save_model(model_file)
+            r.save_model(model_file)
             print(f"Model saved to {model_file}")
 
         # in any case load the saved model (ensure that loading works)
@@ -162,7 +162,6 @@ class TestCore(unittest.TestCase):
         X_tensor, y_tensor = r2.select_data_for_relevant_classes(data, pytorch=True)
         outputs = r2.eval_pytorch_model(X_tensor)
         acc = r2.calc_accuracy(X_tensor, y_tensor)
+        self.assertGreater(acc, 90)
 
-        IPS(print_tb=-1)
-
-        # IPS()
+        # IPS(print_tb=-1)

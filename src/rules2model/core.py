@@ -284,6 +284,9 @@ r.new_param(0.5)"""
     def create_pytorch_model(self, device=None):
         """Compile symbolic model to PyTorch"""
 
+        if self.pytorch_model is not None:
+            return
+
         if device is None:
             device = self.device
 
