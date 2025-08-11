@@ -64,14 +64,23 @@ class RuleModule(nn.Module):
         self.sympy_expr0 = rule_expr
 
         # insert torch parameters into sympy expression
-        self.sympy_expr1 = self.sympy_expr0.subs(self.param_mapping)
+        # self.sympy_expr1 = self.sympy_expr0.subs(self.param_mapping)
+        # self.torch_func = sp.lambdify(self.xx, self.sympy_expr1, "torch")
 
-        self.torch_func = sp.lambdify(self.xx, self.sympy_expr1, "torch")
+        # new approach:
+        all_symbols = self.xx + list(self.param_mapping.keys())
+        self.torch_func = sp.lambdify(all_symbols, self.sympy_expr0, "torch")
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Evaluate rule for batch of inputs"""
-        # first dimension is batch size -> transpose before unpacking
-        return self.torch_func(*x.T)
+
+        param_values = [self.param_dict[str(sym)] for sym in self.param_mapping.keys()]
+
+        # for x: first dimension is batch size -> transpose before unpacking
+        # Combine input values and parameter values
+        all_inputs = list(x.T) + param_values
+
+        return self.torch_func(*all_inputs)
 
 
 class SigmoidConditionModule(nn.Module):

@@ -140,7 +140,7 @@ class TestCore(unittest.TestCase):
         r.create_symbolic_model()
         r.create_pytorch_model()
 
-        N_epochs = 55
+        N_epochs = 15
         model_file = f"tests/testdata/trained_bbox_model_{N_epochs}.pkl"
 
         # Check if model file exists, if not train and save
