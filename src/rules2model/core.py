@@ -742,8 +742,9 @@ and self.W
     def eval_pytorch_model(self, X_tensor):
         import torch
 
-        # TODO-AIDER: when I run `test_020_...` (see test_core.py) the following line causes `AttributeError: 'NoneType' object has no attribute 'eval'`
-        # please fix
+        if self.pytorch_model is None:
+            self.create_pytorch_model()
+        
         self.pytorch_model.eval()
         with torch.no_grad():
             outputs = self.pytorch_model(X_tensor)
