@@ -558,6 +558,27 @@ and self.W
 
         return total_grad / N
 
+    def select_data_for_relevant_classes(self, training_data, pytorch=False):
+        # Prepare data
+        self._X_data = training_data[:, :-1]  # Input features
+        self._y_data = training_data[:, -1]   # Class labels
+
+        # from both x_data and y_data remove those rows where y_data is in self.unmentioned_class_int_labels
+        self._X_data = self._X_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
+        self._y_data = self._y_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
+        # Map class labels to new 0-based indices (Note: content of y is 1-based)
+        self._y_mapped = np.array([self.index_map_o2n[int(y) - 1] for y in self._y_data])
+
+        if pytorch:
+            import torch
+            # Convert to PyTorch tensors
+            self.X_tensor = torch.FloatTensor(self._X_data).to(self.device)
+            self.y_tensor = torch.LongTensor(self._y_mapped).to(self.device)
+            return self.X_tensor, self. y_tensor
+        else:
+            return self._X_data, self._y_mapped
+
+
     def fit_to_data(self, training_data, max_steps=10, print_info=True):
         """
         Fit the model parameters to training data using gradient-based optimization.
@@ -571,13 +592,8 @@ and self.W
         if len(self.rules) == 0:
             raise ValueError("No rules have been added to the model")
 
-        # Prepare data
-        self._X_data = training_data[:, :-1]  # Input features
-        self._y_data = training_data[:, -1]   # Class labels
+        self.select_data_for_relevant_classes(training_data)
 
-        # from both x_data and y_data remove those rows where y_data is in self.unmentioned_class_int_labels
-        self._X_data = self._X_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
-        self._y_data = self._y_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
 
         assert self._model_func is not None
 
@@ -681,23 +697,12 @@ and self.W
         import torch.nn as nn
         from torch.utils.data import DataLoader, TensorDataset
 
-        # Prepare data (similar to existing fit_to_data)
-        self._X_data = training_data[:, :-1]  # Input features
-        self._y_data = training_data[:, -1]   # Class labels
-
-        # Filter out unmentioned classes
-        self._X_data = self._X_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
-        self._y_data = self._y_data[~np.isin(self._y_data, self.unmentioned_class_int_labels)]
-
-        # Map class labels to new indices
-        y_mapped = np.array([self.index_map_o2n[int(y) - 1] for y in self._y_data])
-
-        # Convert to PyTorch tensors
-        X_tensor = torch.FloatTensor(self._X_data).to(self.device)
-        y_tensor = torch.LongTensor(y_mapped).to(self.device)
+        self.select_data_for_relevant_classes(training_data, pytorch=True)
+        assert isinstance(self.X_tensor, torch.tensor)
+        assert isinstance(self.y_tensor, torch.tensor)
 
         # Create DataLoader
-        dataset = TensorDataset(X_tensor, y_tensor)
+        dataset = TensorDataset(self.X_tensor, self.y_tensor)
         dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
         # Setup optimizer and loss
@@ -719,18 +724,27 @@ and self.W
             if print_info and (epoch + 1) % 2 == 0:
                 avg_loss = total_loss / len(dataloader)
                 print(f"Epoch [{epoch+1}/{epochs}], Loss: {avg_loss:.6f}")
-
         # Sync parameters back to SymPy model
         self._sync_parameters_from_pytorch()
 
         if print_info:
             # Calculate final accuracy
-            self.pytorch_model.eval()
-            with torch.no_grad():
-                outputs = self.pytorch_model(X_tensor)
-                _, predicted = torch.max(outputs, 1)
-                accuracy = (predicted == y_tensor).float().mean().item() * 100
-                print(f"Training accuracy: {accuracy:.2f}%")
+            accuracy = self.calc_accuracy(self.X_tensor, self.y_tensor)
+            print(f"Training accuracy: {accuracy:.2f}%")
+
+    def calc_accuracy(self, X_tensor, y_tensor) -> float:
+        import torch
+        outputs = self.eval_pytorch_model(X_tensor)
+        _, predicted = torch.max(outputs, 1)
+        accuracy = (predicted == y_tensor).float().mean().item() * 100
+        return accuracy
+
+    def eval_pytorch_model(self, X_tensor):
+        import torch
+        self.pytorch_model.eval()
+        with torch.no_grad():
+            outputs = self.pytorch_model(X_tensor)
+        return outputs
 
     def save_model(self, filepath: str):
         """
@@ -745,6 +759,7 @@ and self.W
             'sigma': self.sigma,
             'backend': self.backend,
             'device': self.device,
+            'original_cc': self.original_cc,
             'class_labels': getattr(self, 'class_labels', None),
             'rules': self.rules,
             'pp': self.pp,
@@ -774,9 +789,11 @@ and self.W
             model_data = pickle.load(f)
 
         # Create new model instance
+
+        class_labels = model_data.get('class_labels')
         model = cls(
             num_x=model_data['num_x'],
-            num_c=model_data['num_c'],
+            num_c=len(class_labels),
             sigma=model_data['sigma'],
             class_labels=model_data.get('class_labels'),
             backend=model_data.get('backend', 'sympy'),

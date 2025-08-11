@@ -140,8 +140,7 @@ class TestCore(unittest.TestCase):
         r.create_symbolic_model()
         r.create_pytorch_model()
 
-
-        N_epochs = 50
+        N_epochs = 55
         model_file = f"tests/testdata/trained_bbox_model_{N_epochs}.pkl"
 
         # Check if model file exists, if not train and save
@@ -152,12 +151,17 @@ class TestCore(unittest.TestCase):
             r.fit_to_data_pytorch(data, epochs=N_epochs, print_info=True)
             r.save_model(model_file)
             print(f"Model saved to {model_file}")
-        else:
-            print(f"Loading existing model from {model_file}")
-            r = Rules2ClassificationModel.load_model(model_file)
 
-        self.assertEqual(r.num_c, 3)
-        self.assertEqual(r._symbolic_model_output.shape, (r.num_c, 1))
+        # in any case load the saved model (ensure that loading works)
+        print(f"Loading existing model from {model_file}")
+        r2 = Rules2ClassificationModel.load_model(model_file)
+
+        self.assertEqual(r2.num_c, 3)
+        self.assertEqual(r2._symbolic_model_output.shape, (r.num_c, 1))
+
+        X_tensor, y_tensor = r2.select_data_for_relevant_classes(data, pytorch=True)
+        outputs = r2.eval_pytorch_model(X_tensor)
+        acc = r2.calc_accuracy(X_tensor, y_tensor)
 
         IPS(print_tb=-1)
 
