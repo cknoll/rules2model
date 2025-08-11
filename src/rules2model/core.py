@@ -758,8 +758,6 @@ and self.W
             filepath (str): Path where to save the model
         """
 
-        # TODO-AIDER: also save the parameters of the trained `self.pytorch_model` and add code such that this trained model is loaded in `load_model()`
-
         model_data = {
             'num_x': self.num_x,
             'num_c': self.num_c,
@@ -777,6 +775,12 @@ and self.W
             'all_params': self.all_params,
             'version': __version__
         }
+
+        # Save PyTorch model state if it exists
+        if self.pytorch_model is not None:
+            model_data['pytorch_state_dict'] = self.pytorch_model.state_dict()
+        else:
+            model_data['pytorch_state_dict'] = None
 
         with open(filepath, 'wb') as f:
             pickle.dump(model_data, f)
@@ -818,5 +822,11 @@ and self.W
 
         # Recreate symbolic model
         model.create_symbolic_model()
+
+        # Restore PyTorch model if state was saved
+        pytorch_state_dict = model_data.get('pytorch_state_dict')
+        if pytorch_state_dict is not None:
+            model.create_pytorch_model()
+            model.pytorch_model.load_state_dict(pytorch_state_dict)
 
         return model
