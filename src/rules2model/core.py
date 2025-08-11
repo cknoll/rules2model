@@ -698,8 +698,8 @@ and self.W
         from torch.utils.data import DataLoader, TensorDataset
 
         self.select_data_for_relevant_classes(training_data, pytorch=True)
-        assert isinstance(self.X_tensor, torch.tensor)
-        assert isinstance(self.y_tensor, torch.tensor)
+        assert isinstance(self.X_tensor, torch.Tensor)
+        assert isinstance(self.y_tensor, torch.Tensor)
 
         # Create DataLoader
         dataset = TensorDataset(self.X_tensor, self.y_tensor)
@@ -744,7 +744,7 @@ and self.W
 
         if self.pytorch_model is None:
             self.create_pytorch_model()
-        
+
         self.pytorch_model.eval()
         with torch.no_grad():
             outputs = self.pytorch_model(X_tensor)
@@ -757,6 +757,9 @@ and self.W
         Args:
             filepath (str): Path where to save the model
         """
+
+        # TODO-AIDER: also save the parameters of the trained `self.pytorch_model` and add code such that this trained model is loaded in `load_model()`
+
         model_data = {
             'num_x': self.num_x,
             'num_c': self.num_c,

@@ -144,12 +144,12 @@ class TestCore(unittest.TestCase):
         model_file = f"tests/testdata/trained_bbox_model_{N_epochs}.pkl"
 
         # Check if model file exists, if not train and save
-        if not os.path.exists(model_file):
+        if 1 or not os.path.exists(model_file):
             print("Training model (this may take a while)...")
             # NOTE: this is very slow
             # r.fit_to_data(data)
             r.fit_to_data_pytorch(data, epochs=N_epochs, print_info=True)
-            r.save_model(model_file)
+            # r.save_model(model_file)
             print(f"Model saved to {model_file}")
 
         # in any case load the saved model (ensure that loading works)
