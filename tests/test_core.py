@@ -104,25 +104,36 @@ class TestCore(unittest.TestCase):
         r = Rules2ClassificationModel(num_x=prm.N, num_c=19, sigma=25, class_labels=class_labels)
         p = r.new_param
 
-        # TODO: these binary rules no not need a trainable parameter
-        r.add_rule(
-            prm.has_eqn_tag1 > 0.5, (r.c["formula enumeration or tag"]), "eqn tag pattern1 matching"
-        )
-        r.add_rule(
-            prm.has_eqn_tag2 > 0.5, (r.c["formula enumeration or tag"]), "eqn tag pattern2 matching"
-        )
-        r.add_rule(
-            prm.has_eqn_tag3 > 0.5, (r.c["formula enumeration or tag"]), "eqn tag pattern3 matching"
-        )
+        c_formula_tag = r.c["formula enumeration or tag"]
+
+        r.add_rule(prm.has_eqn_tag1 > 0.5, c_formula_tag, "matches eqn tag pattern1")
+        r.add_rule(prm.has_eqn_tag2 > 0.5, c_formula_tag, "matches eqn tag pattern2")
+        r.add_rule(prm.has_eqn_tag3 > 0.5, c_formula_tag, "matches eqn tag pattern3")
 
         r1 = r.new_condition(prm.bb_center_x_rel < p(0.2), "bbox near left margin")
         r2 = r.new_condition(prm.bb_center_x_rel > p(0.8), "bbox near right margin")
 
-        r.or_combine_conditions(r1, r2, affected_classes=r.c["formula enumeration or tag"])
+        r.or_combine_conditions(r1, r2, affected_classes=c_formula_tag)
 
+        # # #
+
+        c_ordinary_text_line = r.c["complete ordinary text line"]
         r1 = r.new_condition(prm.no_chars_rel > p(0.8))
         r2 = r.new_condition(prm.no_chars_rel < p(0.9))
-        r.and_combine_conditions(r1, r2, affected_classes=r.c["complete ordinary text line"])
+        r.and_combine_conditions(r1, r2, affected_classes=c_ordinary_text_line)
+        r.add_rule(prm.bb_height_rel > p(0.05), c_ordinary_text_line, "line-height is not too small")
+
+        # # #
+
+        c_abstract_line = r.c["(part of) abstract text"]
+        r1 = r.new_condition(prm.no_chars_rel > p(0.85))
+        r2 = r.new_condition(prm.no_chars_rel < p(0.95))
+        r.and_combine_conditions(r1, r2, affected_classes=c_abstract_line)
+        r.add_rule(prm.bb_height_rel < p(0.05), c_abstract_line, "line-height is small")
+        r.add_rule(prm.first_page > 0.5, c_abstract_line, "line-height is small")
+        r.add_rule(prm.bb_width_rel > p(0.9), c_abstract_line, "line has full width")
+
+        # # #
 
         r1 = r.new_condition(prm.bb_center_x_rel > p(0.2),)
         r2 = r.new_condition(prm.bb_center_x_rel < p(0.8),)
@@ -137,6 +148,17 @@ class TestCore(unittest.TestCase):
         r.add_rule(prm.fr_chars_in_group3 > p(0.3), c_formula, description="high fraction of grp2 chars")
         r.add_rule(prm.fr_chars_in_group4 > p(0.3), c_formula, description="high fraction of grp3 chars")
 
+        # # #
+
+        c_page_number = r.c["page number"]
+        r.add_rule(prm.no_chars_rel < p(0.02), c_page_number, description="only few chars")
+        r1 = r.new_condition(prm.bb_center_y_rel < p(0.2),)
+        r2 = r.new_condition(prm.bb_center_y_rel > p(0.8),)
+
+        r.or_combine_conditions(r1, r2, affected_classes=c_page_number, description="bbox on top/bottom")
+
+        # # #
+
         # Future Question: how can I achieve the following behavior: if none of the currently defined rule-sets are triggered (enough)
         # then the respective bbox should be classified as class 19 ("unknown class").
         # My preferred strategy would be: first train only with the classes
@@ -144,11 +166,11 @@ class TestCore(unittest.TestCase):
         r.create_symbolic_model()
         r.create_pytorch_model()
 
-        N_epochs = 15
+        N_epochs = 25
         model_file = f"tests/testdata/trained_bbox_model_{N_epochs}.pkl"
 
         # Check if model file exists, if not train and save
-        if 0 or not os.path.exists(model_file):
+        if 1 or not os.path.exists(model_file):
             print("Training model (this may take a while)...")
             # NOTE: this is very slow
             # r.fit_to_data(data)
@@ -159,7 +181,7 @@ class TestCore(unittest.TestCase):
         # in any case load the saved model (ensure that loading works)
         print(f"Loading existing model from {model_file}")
         r2 = Rules2ClassificationModel.load_model(model_file)
-        self.assertEqual(r2.num_c, 3)
+        self.assertEqual(r2.num_c, 5)
         self.assertEqual(r2._symbolic_model_output.shape, (r.num_c, 1))
 
         X_tensor, y_tensor = r2.select_data_for_relevant_classes(data, pytorch=True)
