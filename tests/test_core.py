@@ -106,13 +106,13 @@ class TestCore(unittest.TestCase):
 
         # TODO: these binary rules no not need a trainable parameter
         r.add_rule(
-            prm.has_eqn_tag1 > p(0.5), (r.c["formula enumeration or tag"]), "eqn tag pattern1 matching"
+            prm.has_eqn_tag1 > 0.5, (r.c["formula enumeration or tag"]), "eqn tag pattern1 matching"
         )
         r.add_rule(
-            prm.has_eqn_tag2 > p(0.5), (r.c["formula enumeration or tag"]), "eqn tag pattern2 matching"
+            prm.has_eqn_tag2 > 0.5, (r.c["formula enumeration or tag"]), "eqn tag pattern2 matching"
         )
         r.add_rule(
-            prm.has_eqn_tag3 > p(0.5), (r.c["formula enumeration or tag"]), "eqn tag pattern3 matching"
+            prm.has_eqn_tag3 > 0.5, (r.c["formula enumeration or tag"]), "eqn tag pattern3 matching"
         )
 
         r1 = r.new_condition(prm.bb_center_x_rel < p(0.2), "bbox near left margin")
