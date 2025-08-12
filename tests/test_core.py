@@ -137,6 +137,10 @@ class TestCore(unittest.TestCase):
         r.add_rule(prm.fr_chars_in_group3 > p(0.3), c_formula, description="high fraction of grp2 chars")
         r.add_rule(prm.fr_chars_in_group4 > p(0.3), c_formula, description="high fraction of grp3 chars")
 
+        # Future Question: how can I achieve the following behavior: if none of the currently defined rule-sets are triggered (enough)
+        # then the respective bbox should be classified as class 19 ("unknown class").
+        # My preferred strategy would be: first train only with the classes
+
         r.create_symbolic_model()
         r.create_pytorch_model()
 
@@ -144,7 +148,7 @@ class TestCore(unittest.TestCase):
         model_file = f"tests/testdata/trained_bbox_model_{N_epochs}.pkl"
 
         # Check if model file exists, if not train and save
-        if 1 or not os.path.exists(model_file):
+        if 0 or not os.path.exists(model_file):
             print("Training model (this may take a while)...")
             # NOTE: this is very slow
             # r.fit_to_data(data)
@@ -155,13 +159,77 @@ class TestCore(unittest.TestCase):
         # in any case load the saved model (ensure that loading works)
         print(f"Loading existing model from {model_file}")
         r2 = Rules2ClassificationModel.load_model(model_file)
-
         self.assertEqual(r2.num_c, 3)
         self.assertEqual(r2._symbolic_model_output.shape, (r.num_c, 1))
 
         X_tensor, y_tensor = r2.select_data_for_relevant_classes(data, pytorch=True)
+        filtered_data = np.hstack((X_tensor, y_tensor.reshape(-1, 1)))
+        np.savetxt("tests/testdata/filtered_data_c4_6_7.txt", filtered_data)
         outputs = r2.eval_pytorch_model(X_tensor)
         acc = r2.calc_accuracy(X_tensor, y_tensor)
         self.assertGreater(acc, 90)
 
         # IPS(print_tb=-1)
+
+    def test_030_bbox_mlp_classification(self):
+        """
+        This MLP-based approach is just a test for comparison.
+        """
+        import torch
+        import torch.nn as nn
+        import torch.optim as optim
+
+        data = np.loadtxt("tests/testdata/bbox_classes.txt")
+
+        # Example random data: 15 features per sample, 1000 samples
+        X_tensor = torch.FloatTensor(data[:, :-1])
+        y_tensor = torch.LongTensor(data[:, -1])
+
+        number_of_inputs = X_tensor.shape[1]
+
+        # Simple dataset and dataloader (batch size = 32)
+        dataset = torch.utils.data.TensorDataset(X_tensor, y_tensor)
+        loader = torch.utils.data.DataLoader(dataset, batch_size=32, shuffle=True)
+
+        number_of_classes = len(set(y_tensor))
+
+        # Model definition: 2 hidden layers, ReLU nonlinearity
+        class Classifier(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.net = nn.Sequential(
+                    nn.Linear(number_of_inputs, 64),
+                    nn.ReLU(),
+                    nn.Linear(64, 32),
+                    nn.ReLU(),
+                    nn.Linear(32, number_of_classes)  # 20 output units, one for each class
+                )
+            def forward(self, x):
+                return self.net(x)
+
+        model = Classifier()
+        criterion = nn.CrossEntropyLoss()        # multi-class classification
+        optimizer = optim.Adam(model.parameters())
+
+        # Training loop (for a few epochs, e.g., 5)
+        for epoch in range(150):
+            for inputs, targets in loader:
+                outputs = model(inputs)
+                loss = criterion(outputs, targets)
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+
+                with torch.no_grad():
+                    outputs = outputs = model(X_tensor)
+                _, predicted = torch.max(outputs, 1)
+                acc = (predicted == y_tensor).float().mean().item() * 100
+            print(f"Epoch {epoch + 1}, Loss: {loss.item():.4f}, Acc: {acc:.4f}")
+
+        model.eval()
+        with torch.no_grad():
+            outputs = outputs = model(X_tensor)
+        _, predicted = torch.max(outputs, 1)
+        acc = (predicted == y_tensor).float().mean().item() * 100
+
+        # IPS()
